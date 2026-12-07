@@ -4,7 +4,7 @@ Question answering with citations over the French Labour Code (Code du travail) 
 collective agreement (IDCC 1486), where the **retrieval is measured**: lexical vs vector vs hybrid.
 
 **Status: prototype.** Done: corpus, parsing, embeddings, three retrieval modes, evaluation harness,
-cited answers with a programmatic citation checker, abstention, an HTTP API, Docker files (unrun). The only LLM
+cited answers with a programmatic citation checker, abstention, an HTTP API, Docker files (unrun), Terraform tested against a local AWS emulator (see "Infrastructure"). The only LLM
 used so far is an offline stub, so **no publishable result**: the only measurement so far is on a
 10-question dev set written by the tooling author, which has no statistical value (see below). The real
 60-question set is to be written by hand.
@@ -135,11 +135,27 @@ after `terraform apply`, excluded by default). The CI job `infra` runs the same 
 
 ### Demo deployment on a small ARM server (`deploy/vm`)
 
-`deploy/vm/{provision,up,down,status}.sh` run the emulator, PostgreSQL with pgvector (PostgreSQL 18 from
-conda-forge, installed in user space, unix socket only) and the API in lexical-only mode as plain user
+`deploy/vm/{provision,up,down,status,terraform}.sh` run the emulator, PostgreSQL with pgvector (PostgreSQL 18
+from conda-forge, installed in user space, unix socket only) and the API in lexical-only mode as plain user
 processes: `nice 15`, first choice of the OOM killer, loopback only, nothing starts at boot, no root, no
-Docker. `sync.sh` copies the sources and the checksum-verified emulator binary. Terraform is applied from a
-development machine through an SSH tunnel to the emulator. What was measured there is in the table below.
+Docker. `sync.sh` copies the sources, the data and the checksum-verified emulator binary. That machine's SSH
+daemon refuses port forwarding, so Terraform is installed on the machine itself (`terraform.sh`) and applied
+to the emulator running next to it, rather than through a tunnel.
+
+Measured on 2026-12-07 (aarch64, 4 cores shared with another workload, so timings are indicative only):
+
+| Check | Result |
+|---|---|
+| unit tests (moto, in process) | 122 passed (whole default suite) |
+| `scripts/infra-test.sh` on the development machine | 15 resources created, second plan empty, 15 destroyed |
+| `terraform.sh` on the ARM machine (emulator linux-arm64) | 15 resources created, second plan empty; whole script 2 min 4 s |
+| integration tests (`-m integration`), development machine | 5 passed, 7 s |
+| integration tests, ARM machine | 5 passed, 2.8 s |
+| index load on the ARM machine | 14 389 passages in 13 s |
+| API on the ARM machine | `/healthz` ok, lexical `/search` ok and logged to DynamoDB, vector/hybrid and `/ask` answer 503 as designed |
+| resident memory (emulator / PostgreSQL / API) | 333 MB / 26 MB / 87 MB |
+
+The CI job has not run on GitHub, and no Docker image was built or run anywhere.
 
 ### What the infrastructure does not show
 
@@ -152,7 +168,8 @@ development machine through an SSH tunnel to the emulator. What was measured the
 - The secret holds a placeholder; no real key has ever been stored or used.
 - The queue is at-least-once; the embedding handler is idempotent for a deterministic embedder, and the
   integration tests use the hash embedder, not the real model.
-- The VM deployment serves lexical search only (no embedding model there), is a demo, and is not monitored.
+- The ARM deployment serves lexical search only (no embedding model there), is a demo, is not monitored, and
+  was stopped after the checks above.
 
 ## Corpus numbers (measured with the pinned lock, 2026-12-07)
 
