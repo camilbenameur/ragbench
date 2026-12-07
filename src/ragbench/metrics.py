@@ -68,3 +68,14 @@ def paired_bootstrap_ci(
     lo = means[int(n_boot * alpha / 2)]
     hi = means[min(n_boot - 1, int(n_boot * (1 - alpha / 2)))]
     return (lo, hi)
+
+
+def wilson_interval(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """Wilson score interval for a proportion (95% by default); (nan, nan) when n == 0."""
+    if n == 0:
+        return float("nan"), float("nan")
+    p = successes / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / denom
+    return max(0.0, centre - half), min(1.0, centre + half)

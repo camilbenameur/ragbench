@@ -20,9 +20,21 @@ embed = [
     "torch>=2.15.0",
     "transformers>=5.26.0",
 ]
+api = [
+    "fastapi>=0.165.2",
+    "uvicorn>=0.55.0",
+]
+llm = [
+    "provider_sdk>=2.17.0",
+]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.8"]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=8",
+    "pyyaml>=6.0.4",
+    "ruff>=0.8",
+]
 
 [build-system]
 requires = ["hatchling"]
