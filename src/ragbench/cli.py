@@ -231,6 +231,7 @@ def cmd_eval(args) -> int:
     j, m = ev.write_report(report, args.out, args.tag)
     print(ev.render_markdown(report))
     print(f"wrote {j} and {m}")
+    _upload_reports(args, j, m)
     return 0
 
 
@@ -257,7 +258,14 @@ def _make_llm(args):
             " (prices in USD per million tokens, from the provider's price page)"
         )
     pricing = Pricing(args.price_in, args.price_out)
-    return GuardedLLM(ProviderLLM(args.model), CostGuard(args.max_usd, pricing)), pricing
+    key = None
+    if args.key_from_secrets_manager:
+        from . import aws
+
+        key = aws.get_llm_key(aws.AwsConfig.from_env())
+    return GuardedLLM(
+        ProviderLLM(args.model, api_key=key), CostGuard(args.max_usd, pricing)
+    ), pricing
 
 
 def _ask_config(args, pricing):
@@ -269,7 +277,24 @@ def _ask_config(args, pricing):
 def _sink(args):
     from .obslog import StructuredLog
 
-    return StructuredLog(args.log, log_text=args.log_text) if args.log else None
+    mirrors = []
+    if getattr(args, "log_to_dynamodb", False):
+        from . import aws
+
+        mirrors.append(aws.DynamoRequestLog(aws.AwsConfig.from_env()))
+    if not args.log and not mirrors:
+        return None
+    return StructuredLog(args.log, log_text=args.log_text, mirrors=mirrors)
+
+
+def _upload_reports(args, *paths: Path) -> None:
+    if not getattr(args, "upload_reports", False):
+        return
+    from . import aws
+
+    cfg = aws.AwsConfig.from_env()
+    for p in paths:
+        print(f"uploaded {p} to s3://{cfg.reports_bucket}/{aws.push_report(cfg, p)}")
 
 
 def cmd_ask(args) -> int:
@@ -307,6 +332,7 @@ def cmd_answer_eval(args) -> int:
     j, m = ae.write_report(report, args.out, args.tag)
     print(ae.render_markdown(report))
     print(f"wrote {j} and {m}")
+    _upload_reports(args, j, m)
     return 0
 
 
@@ -319,6 +345,60 @@ def cmd_serve(args) -> int:
     app = create_app(_retriever(args), llm, _ask_config(args, pricing), _sink(args))
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
+
+
+def cmd_aws(args) -> int:
+    from . import aws
+
+    cfg = aws.AwsConfig.from_env()
+    if args.acmd == "check":
+        r = aws.check(cfg)
+        if r["ok"]:
+            r["queues"] = aws.queue_depths(cfg)
+        print(json.dumps(r, indent=2))
+        return 0 if r["ok"] else 1
+    if args.acmd == "push-snapshot":
+        m = aws.push_snapshot(cfg, args.data, args.lock)
+        print(json.dumps(m, indent=2))
+        return 0
+    if args.acmd == "pull-snapshot":
+        m = aws.pull_snapshot(cfg, args.prefix, args.dest)
+        print(f"{len(m['files'])} files verified into {args.dest}")
+        return 0
+    if args.acmd == "push-report":
+        for p in args.files:
+            print(f"s3://{cfg.reports_bucket}/{aws.push_report(cfg, p)}")
+        return 0
+    if args.acmd == "enqueue-embed":
+        prefix = args.snapshot or aws.snapshot_prefix(_passages_path(args))
+        tasks = [aws.embed_task(prefix, i, args.shards, args.embedder) for i in range(args.shards)]
+        print(f"enqueued {aws.enqueue(cfg, tasks)} tasks for snapshot {prefix}")
+        return 0
+    if args.acmd == "worker":
+        args.workdir.mkdir(parents=True, exist_ok=True)
+        embedders = {
+            "hash": embed_mod.HashEmbedder,
+            "e5": lambda: embed_mod.E5Embedder(threads=args.threads),
+        }
+        handler = aws.make_embed_handler(cfg, args.workdir, embedders)
+        stats = aws.run_worker(
+            cfg,
+            handler,
+            stop_when_empty=not args.forever,
+            max_tasks=args.max_tasks,
+            retry_delay_s=args.retry_delay,
+        )
+        print(json.dumps(stats))
+        return 0 if stats["failed"] == 0 else 1
+    if args.acmd == "get-request":
+        item = aws.get_request(cfg, args.request_id)
+        print(json.dumps(item, indent=2, default=str) if item else "not found")
+        return 0 if item else 1
+    if args.acmd == "check-secret":
+        n = len(aws.get_llm_key(cfg))
+        print(f"secret {cfg.secret_name} readable ({n} characters; value not printed)")
+        return 0
+    return 2
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -376,6 +456,7 @@ def main(argv: list[str] | None = None) -> int:
     ev_.add_argument("--out", type=Path, default=DEFAULT_RESULTS)
     ev_.add_argument("--tag", default="")
     ev_.add_argument("--bootstrap", type=int, default=10000)
+    ev_.add_argument("--upload-reports", action="store_true", help="also upload to the S3 emulator")
     retrieval_opts(ev_)
     ev_.set_defaults(func=cmd_eval)
 
@@ -391,6 +472,16 @@ def main(argv: list[str] | None = None) -> int:
         sp.add_argument("--min-evidence", type=float, default=0.87)
         sp.add_argument("--log", type=Path, help="structured log (JSONL), one line per request")
         sp.add_argument("--log-text", action="store_true", help="also log the question text")
+        sp.add_argument(
+            "--log-to-dynamodb",
+            action="store_true",
+            help="also write each request log to the DynamoDB table (local emulator, AWS_ENDPOINT_URL)",
+        )
+        sp.add_argument(
+            "--key-from-secrets-manager",
+            action="store_true",
+            help="provider mode: read the API key from the emulator's Secrets Manager",
+        )
 
     ak = sub.add_parser("ask", help="answer one question with checked citations")
     ak.add_argument("words", nargs="+")
@@ -405,6 +496,7 @@ def main(argv: list[str] | None = None) -> int:
     ae_.add_argument("--record", type=Path, help="write the records of a live run here")
     ae_.add_argument("--out", type=Path, default=DEFAULT_RESULTS)
     ae_.add_argument("--tag", default="")
+    ae_.add_argument("--upload-reports", action="store_true", help="also upload to the S3 emulator")
     generation_opts(ae_)
     ae_.set_defaults(func=cmd_answer_eval)
     sv = sub.add_parser("serve", help="run the HTTP API")
@@ -412,8 +504,43 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument("--port", type=int, default=8000)
     generation_opts(sv)
     sv.set_defaults(func=cmd_serve)
+    aw = sub.add_parser("aws", help="local-emulator storage and queue (needs AWS_ENDPOINT_URL)")
+    aws_sub = aw.add_subparsers(dest="acmd", required=True)
+    aws_sub.add_parser("check", help="do the Terraform-created resources exist? queue depths")
+    aws_sub.add_parser("push-snapshot", help="upload the processed corpus and lock file to S3")
+    a = aws_sub.add_parser("pull-snapshot", help="download a snapshot and verify its hashes")
+    a.add_argument("prefix")
+    a.add_argument("--dest", type=Path, required=True)
+    a = aws_sub.add_parser("push-report", help="upload evaluation reports to S3")
+    a.add_argument("files", nargs="+", type=Path)
+    a = aws_sub.add_parser("enqueue-embed", help="put one embedding task per shard on the queue")
+    a.add_argument("--shards", type=int, required=True)
+    a.add_argument("--embedder", choices=["e5", "hash"], default="e5")
+    a.add_argument("--snapshot", help="snapshot prefix (default: derived from passages.jsonl)")
+    a = aws_sub.add_parser("worker", help="consume embedding tasks, push shards to S3")
+    a.add_argument("--workdir", type=Path, default=Path("data/worker"))
+    a.add_argument(
+        "--forever", action="store_true", help="keep polling instead of stopping when empty"
+    )
+    a.add_argument("--max-tasks", type=int)
+    a.add_argument(
+        "--retry-delay", type=int, default=30, help="seconds before a failed task returns"
+    )
+    a.add_argument("--threads", type=int, default=None)
+    a = aws_sub.add_parser("get-request", help="read one request log item from DynamoDB")
+    a.add_argument("request_id")
+    aws_sub.add_parser("check-secret", help="check that the LLM key secret is readable")
+    aw.set_defaults(func=cmd_aws)
     args = p.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except Exception as e:
+        from .aws import AwsConfigError
+
+        if isinstance(e, AwsConfigError):
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        raise
 
 
 if __name__ == "__main__":
