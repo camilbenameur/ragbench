@@ -1,4 +1,4 @@
-"""Command line: `ragbench fetch` then `ragbench parse`."""
+"""Command line: fetch, parse, embed, index, search, questions, eval."""
 
 from __future__ import annotations
 
@@ -6,15 +6,20 @@ import argparse
 import json
 import statistics
 import sys
+import time
 from collections import Counter
 from pathlib import Path
 
+from . import embed as embed_mod
 from . import fetch as fetch_mod
+from . import questions as qmod
 from .chunk import chunk_all
 from .parse import load_articles
 
 DEFAULT_LOCK = Path("corpus.lock.json")
 DEFAULT_DATA = Path("data")
+DEFAULT_QUESTIONS = Path("evals/questions.jsonl")
+DEFAULT_RESULTS = Path("evals/results")
 
 
 def corpus_stats(articles, passages) -> dict:
@@ -67,6 +72,168 @@ def cmd_parse(args) -> int:
     return 0
 
 
+def _passages_path(args) -> Path:
+    return args.data / "processed" / "passages.jsonl"
+
+
+def _cache_dir(args) -> Path:
+    return args.data / "embeddings"
+
+
+def cmd_embed(args) -> int:
+    if args.merge:
+        out = embed_mod.merge_shards(_passages_path(args), _cache_dir(args), args.merge)
+        print(f"merged {args.merge} shards into {out}")
+        return 0
+    i, n = (int(x) for x in args.shard.split("/"))
+    i -= 1  # the command line is 1-based (same as crun's {i}); the cache is 0-based
+    embedder = embed_mod.E5Embedder(threads=args.threads)
+    t0 = time.perf_counter()
+    out = embed_mod.embed_shard(_passages_path(args), _cache_dir(args), i, n, embedder)
+    print(f"shard {i}/{n} -> {out} in {time.perf_counter() - t0:.0f}s")
+    return 0
+
+
+def cmd_index(args) -> int:
+    from . import db
+
+    passages = embed_mod.load_passages(_passages_path(args))
+    emb = embed_mod.load_cache(_passages_path(args), _cache_dir(args))
+    conn = db.connect(args.data)
+    t0 = time.perf_counter()
+    db.build_index(conn, passages, emb)
+    print(f"indexed {len(passages)} passages in {time.perf_counter() - t0:.0f}s")
+    return 0
+
+
+def _retriever(args, need_embedder: bool = True):
+    from . import db
+    from .retrieve import Retriever
+
+    emb = None
+    if need_embedder:
+        emb = (
+            embed_mod.HashEmbedder()
+            if args.fake_embedder
+            else embed_mod.E5Embedder(threads=args.threads)
+        )
+    return Retriever(db.connect(args.data), emb, rrf_k=args.rrf_k)
+
+
+def _print_hits(hits, n: int = 10) -> None:
+    for h in hits[:n]:
+        cite = f"{h.display_num or '-'}"
+        print(f"{h.article_id}  [{h.source}] {cite}  score={h.score:.4f}")
+        print(f"    {' > '.join(h.path[-2:])}")
+        print(f"    {h.text[:140].replace(chr(10), ' ')}")
+
+
+def cmd_search(args) -> int:
+    r = _retriever(args, need_embedder=args.mode != "lexical")
+    _print_hits(r.search(" ".join(args.words), args.mode, limit=args.limit), args.limit)
+    return 0
+
+
+def _resolve(conn, ref: str) -> list[tuple]:
+    """Article id or citation number ('L. 3121-27', 'l3121-27') -> matching (id, source, num)."""
+    norm = "".join(ref.split()).replace(".", "").lower()
+    return conn.execute(
+        "SELECT DISTINCT article_id, source, display_num FROM passages "
+        "WHERE article_id = %s OR lower(translate(display_num, ' .', '')) = %s ORDER BY 1",
+        (ref, norm),
+    ).fetchall()
+
+
+def cmd_questions(args) -> int:
+    from . import db
+
+    if args.qcmd == "check":
+        ids = {
+            json.loads(line)["article_id"]
+            for line in (args.data / "processed" / "passages.jsonl").open()
+        }
+        qs = qmod.load(args.file, ids)
+        print(f"{args.file}: {len(qs)} questions OK")
+        return 0
+    conn = db.connect(args.data)
+    if args.qcmd == "search":
+        from .retrieve import lexical
+
+        _print_hits(lexical(conn, " ".join(args.words), args.limit), args.limit)
+        return 0
+    if args.qcmd == "show":
+        rows = _resolve(conn, args.ref)
+        if not rows:
+            print(f"no article matches {args.ref!r}", file=sys.stderr)
+            return 1
+        for aid, source, num in rows:
+            parts = conn.execute(
+                "SELECT part, n_parts, path, text, url FROM passages WHERE article_id = %s ORDER BY part",
+                (aid,),
+            ).fetchall()
+            print(f"== {aid}  [{source}] {num or '-'}  ({parts[0][1]} passage(s))")
+            print(f"   {' > '.join(parts[0][2])}")
+            print(f"   {parts[0][4]}")
+            for _, _, _, text, _ in parts:
+                print(f"\n{text}\n")
+        return 0
+    if args.qcmd == "add":
+        expected: list[str] = []
+        for ref in args.expect or []:
+            rows = _resolve(conn, ref)
+            if len(rows) != 1:
+                print(
+                    f"{ref!r} matches {len(rows)} articles: {[r[0] for r in rows]}", file=sys.stderr
+                )
+                return 1
+            expected.append(rows[0][0])
+        qid = args.id or qmod.next_id(args.file, "dev" if args.author == "draft-dev" else "q")
+        q = qmod.Question(
+            qid,
+            args.question,
+            expected,
+            not args.unanswerable,
+            args.author,
+            args.split,
+            args.notes or "",
+        )
+        ids = {r[0] for r in conn.execute("SELECT DISTINCT article_id FROM passages").fetchall()}
+        qmod.append(args.file, q, ids)
+        print(f"added {qid} to {args.file}")
+        return 0
+    return 2
+
+
+def cmd_eval(args) -> int:
+    from . import evaluate as ev
+
+    ids = {json.loads(line)["article_id"] for line in _passages_path(args).open()}
+    qs = qmod.load(args.questions, ids)
+    if args.split:
+        qs = [q for q in qs if q.split == args.split]
+    if not qs:
+        print("no question to evaluate", file=sys.stderr)
+        return 1
+    modes = args.modes.split(",")
+    r = _retriever(args, need_embedder=any(m != "lexical" for m in modes))
+    per_mode = {m: ev.run_mode(r, qs, m) for m in modes}
+    lock = json.loads(args.lock.read_text()) if args.lock.exists() else {}
+    corpus = ", ".join(f"{e['package']}@{e['version']}" for e in lock.get("sources", [])) or "n/a"
+    meta = {
+        "embedding_model": r.embedder.name if r.embedder else "n/a",
+        "rrf_k": args.rrf_k,
+        "candidates": r.candidates,
+        "corpus": corpus,
+        "questions_file": str(args.questions),
+        "split_filter": args.split,
+    }
+    report = ev.build_report(qs, per_mode, meta, n_boot=args.bootstrap)
+    j, m = ev.write_report(report, args.out, args.tag)
+    print(ev.render_markdown(report))
+    print(f"wrote {j} and {m}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="ragbench")
     p.add_argument("--data", type=Path, default=DEFAULT_DATA)
@@ -78,6 +245,52 @@ def main(argv: list[str] | None = None) -> int:
     q = sub.add_parser("parse", help="parse and chunk the corpus into data/processed")
     q.add_argument("--max-tokens", type=int, default=400)
     q.set_defaults(func=cmd_parse)
+
+    def retrieval_opts(sp):
+        sp.add_argument("--rrf-k", type=int, default=60)
+        sp.add_argument("--threads", type=int, default=None)
+        sp.add_argument("--fake-embedder", action="store_true", help=argparse.SUPPRESS)
+
+    e = sub.add_parser("embed", help="compute passage embeddings (one shard, or merge shards)")
+    e.add_argument("--shard", default="1/1", help="i/n, i from 1 to n")
+    e.add_argument("--merge", type=int, metavar="N_SHARDS", help="merge N shard files")
+    e.add_argument("--threads", type=int, default=None)
+    e.set_defaults(func=cmd_embed)
+    ix = sub.add_parser("index", help="load passages and embeddings into Postgres, build indexes")
+    ix.set_defaults(func=cmd_index)
+    s_ = sub.add_parser("search", help="search passages in one retrieval mode")
+    s_.add_argument("words", nargs="+")
+    s_.add_argument("--mode", choices=["lexical", "vector", "hybrid"], default="hybrid")
+    s_.add_argument("--limit", type=int, default=10)
+    retrieval_opts(s_)
+    s_.set_defaults(func=cmd_search)
+    qq = sub.add_parser("questions", help="tools for writing the evaluation question set")
+    qq.add_argument("--file", type=Path, default=DEFAULT_QUESTIONS)
+    qs_ = qq.add_subparsers(dest="qcmd", required=True)
+    a = qs_.add_parser("search", help="find articles by words")
+    a.add_argument("words", nargs="+")
+    a.add_argument("--limit", type=int, default=10)
+    a = qs_.add_parser("show", help="print an article by id or citation number")
+    a.add_argument("ref")
+    a = qs_.add_parser("add", help="append a question with its expected articles")
+    a.add_argument("--question", required=True)
+    a.add_argument("--expect", nargs="*", help="article ids or citation numbers")
+    a.add_argument("--unanswerable", action="store_true")
+    a.add_argument("--author", choices=list(qmod.AUTHORS), default="human")
+    a.add_argument("--split", choices=list(qmod.SPLITS), default="test")
+    a.add_argument("--notes")
+    a.add_argument("--id")
+    qs_.add_parser("check", help="validate the question file against the corpus")
+    qq.set_defaults(func=cmd_questions)
+    ev_ = sub.add_parser("eval", help="score the retrieval modes on a question file")
+    ev_.add_argument("--questions", type=Path, default=DEFAULT_QUESTIONS)
+    ev_.add_argument("--modes", default="lexical,vector,hybrid")
+    ev_.add_argument("--split", choices=list(qmod.SPLITS))
+    ev_.add_argument("--out", type=Path, default=DEFAULT_RESULTS)
+    ev_.add_argument("--tag", default="")
+    ev_.add_argument("--bootstrap", type=int, default=10000)
+    retrieval_opts(ev_)
+    ev_.set_defaults(func=cmd_eval)
     args = p.parse_args(argv)
     return args.func(args)
 
