@@ -146,7 +146,7 @@ Measured on 2026-12-07 (aarch64, 4 cores shared with another workload, so timing
 
 | Check | Result |
 |---|---|
-| unit tests (moto, in process) | 122 passed (whole default suite) |
+| default test suite (moto in process, embedded Postgres) | 132 passed, 1 skipped (needs the optional LLM SDK), 18 s, 2026-12-07 after the review |
 | `scripts/infra-test.sh` on the development machine | 15 resources created, second plan empty, 15 destroyed |
 | `terraform.sh` on the ARM machine (emulator linux-arm64) | 15 resources created, second plan empty; whole script 2 min 4 s |
 | integration tests (`-m integration`), development machine | 5 passed, 7 s |
