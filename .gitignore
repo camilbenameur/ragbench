@@ -10,3 +10,5 @@ dist/
 evals/results/*
 !evals/results/*-test.json
 !evals/results/*-test.md
+!evals/results/*-test-*.json
+!evals/results/*-test-*.md

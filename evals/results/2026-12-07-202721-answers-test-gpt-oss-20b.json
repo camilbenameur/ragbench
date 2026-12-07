@@ -1,0 +1,522 @@
+{
+  "created": "2026-12-07T20:27:21+01:00",
+  "source": "recorded: evals/runs/test-gpt-oss-20b-answers.jsonl",
+  "llms": [
+    "openai-compat:gpt-oss-20b"
+  ],
+  "n_questions": 60,
+  "tokens_in": 73181,
+  "tokens_out": 8529,
+  "cost_usd_est": 0.0,
+  "publishable": true,
+  "not_publishable_reason": null,
+  "min_evidence": 0.87,
+  "n_answerable": 45,
+  "n_unanswerable": 15,
+  "status_counts": {
+    "answered": 28,
+    "refused_no_evidence": 13,
+    "refused_by_model": 10,
+    "citation_check_failed": 9,
+    "malformed_output": 0
+  },
+  "answerable": {
+    "answered": {
+      "k": 28,
+      "n": 45,
+      "rate": 0.6222222222222222,
+      "wilson95": [
+        0.4762967000646754,
+        0.7489211470165014
+      ]
+    },
+    "false_refusal": {
+      "k": 8,
+      "n": 45,
+      "rate": 0.17777777777777778,
+      "wilson95": [
+        0.0929427892585383,
+        0.3133010684365414
+      ]
+    },
+    "answered_and_cites_expected": {
+      "k": 24,
+      "n": 45,
+      "rate": 0.5333333333333333,
+      "wilson95": [
+        0.3907720886241046,
+        0.6706509605798527
+      ]
+    },
+    "citation_check_failed": {
+      "k": 9,
+      "n": 45,
+      "rate": 0.2,
+      "wilson95": [
+        0.10896004402509006,
+        0.3382325131392944
+      ]
+    }
+  },
+  "unanswerable": {
+    "correct_refusal": {
+      "k": 15,
+      "n": 15,
+      "rate": 1.0,
+      "wilson95": [
+        0.7961107336956521,
+        1.0
+      ]
+    },
+    "answered_anyway": {
+      "k": 0,
+      "n": 15,
+      "rate": 0.0,
+      "wilson95": [
+        0.0,
+        0.20388926630434784
+      ]
+    }
+  },
+  "per_question": [
+    {
+      "id": "test-code-L-01",
+      "answerable": true,
+      "status": "citation_check_failed",
+      "problems": [
+        "quote for LEGIARTI000006904606 does not appear in its passage text"
+      ],
+      "cites_expected": false
+    },
+    {
+      "id": "test-code-L-02",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-L-03",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-code-L-04",
+      "answerable": true,
+      "status": "refused_no_evidence",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-code-L-05",
+      "answerable": true,
+      "status": "refused_by_model",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-code-L-06",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-L-07",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-L-08",
+      "answerable": true,
+      "status": "refused_no_evidence",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-code-L-09",
+      "answerable": true,
+      "status": "citation_check_failed",
+      "problems": [
+        "quote for LEGIARTI000038613180 does not appear in its passage text"
+      ],
+      "cites_expected": false
+    },
+    {
+      "id": "test-code-L-10",
+      "answerable": true,
+      "status": "citation_check_failed",
+      "problems": [
+        "quote for LEGIARTI000043890060 does not appear in its passage text"
+      ],
+      "cites_expected": false
+    },
+    {
+      "id": "test-code-L-11",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-code-L-12",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-L-13",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-L-14",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-L-15",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-L-16",
+      "answerable": true,
+      "status": "citation_check_failed",
+      "problems": [
+        "quote for LEGIARTI000037385961 does not appear in its passage text"
+      ],
+      "cites_expected": false
+    },
+    {
+      "id": "test-code-L-17",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-L-18",
+      "answerable": true,
+      "status": "refused_no_evidence",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-code-L-19",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-L-20",
+      "answerable": true,
+      "status": "refused_by_model",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-code-L-21",
+      "answerable": true,
+      "status": "refused_no_evidence",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-code-L-22",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-L-23",
+      "answerable": true,
+      "status": "refused_no_evidence",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-code-L-24",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-L-25",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-L-26",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-R-D-01",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-R-D-02",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-code-R-D-03",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-R-D-04",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-R-D-05",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-code-R-D-06",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-syntec-01",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-syntec-02",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-syntec-03",
+      "answerable": true,
+      "status": "refused_by_model",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-syntec-04",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-syntec-05",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-syntec-06",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-syntec-07",
+      "answerable": true,
+      "status": "citation_check_failed",
+      "problems": [
+        "quote for KALIARTI000005851310 does not appear in its passage text",
+        "quote for KALIARTI000047652051 does not appear in its passage text"
+      ],
+      "cites_expected": false
+    },
+    {
+      "id": "test-syntec-08",
+      "answerable": true,
+      "status": "citation_check_failed",
+      "problems": [
+        "quote for KALIARTI000047348387 does not appear in its passage text"
+      ],
+      "cites_expected": false
+    },
+    {
+      "id": "test-syntec-09",
+      "answerable": true,
+      "status": "citation_check_failed",
+      "problems": [
+        "quote for KALIARTI000054091944 does not appear in its passage text"
+      ],
+      "cites_expected": false
+    },
+    {
+      "id": "test-syntec-10",
+      "answerable": true,
+      "status": "citation_check_failed",
+      "problems": [
+        "quote for KALIARTI000005851354 does not appear in its passage text"
+      ],
+      "cites_expected": false
+    },
+    {
+      "id": "test-syntec-11",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-syntec-12",
+      "answerable": true,
+      "status": "citation_check_failed",
+      "problems": [
+        "quote for KALIARTI000027931650 does not appear in its passage text"
+      ],
+      "cites_expected": false
+    },
+    {
+      "id": "test-syntec-13",
+      "answerable": true,
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
+    },
+    {
+      "id": "test-unans-01",
+      "answerable": false,
+      "status": "refused_no_evidence",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-unans-02",
+      "answerable": false,
+      "status": "refused_by_model",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-unans-03",
+      "answerable": false,
+      "status": "refused_no_evidence",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-unans-04",
+      "answerable": false,
+      "status": "refused_by_model",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-unans-05",
+      "answerable": false,
+      "status": "refused_by_model",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-unans-06",
+      "answerable": false,
+      "status": "refused_no_evidence",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-unans-07",
+      "answerable": false,
+      "status": "refused_no_evidence",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-unans-08",
+      "answerable": false,
+      "status": "refused_no_evidence",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-unans-09",
+      "answerable": false,
+      "status": "refused_no_evidence",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-unans-10",
+      "answerable": false,
+      "status": "refused_no_evidence",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-unans-11",
+      "answerable": false,
+      "status": "refused_no_evidence",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-unans-12",
+      "answerable": false,
+      "status": "refused_by_model",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-unans-13",
+      "answerable": false,
+      "status": "refused_by_model",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-unans-14",
+      "answerable": false,
+      "status": "refused_by_model",
+      "problems": [],
+      "cites_expected": false
+    },
+    {
+      "id": "test-unans-15",
+      "answerable": false,
+      "status": "refused_by_model",
+      "problems": [],
+      "cites_expected": false
+    }
+  ]
+}
