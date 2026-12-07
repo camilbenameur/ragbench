@@ -1,0 +1,106 @@
+import hashlib
+import io
+import json
+import tarfile
+from dataclasses import replace
+
+import pytest
+
+from ragbench import fetch as F
+
+
+def make_tgz(member, payload):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        info = tarfile.TarInfo(member)
+        info.size = len(payload)
+        tf.addfile(info, io.BytesIO(payload))
+    return buf.getvalue()
+
+
+def pin_for(tgz):
+    return replace(F.PINS[0], sha512=F.npm_integrity(tgz))
+
+
+def test_pins_target_the_right_agreement():
+    syntec = next(p for p in F.PINS if p.key == "syntec")
+    assert syntec.text_id == "KALICONT000005635173"
+    assert syntec.member.endswith("KALICONT000005635173.json")
+    assert "KALICONT000005635234" not in syntec.member  # FEHAP, not Syntec
+
+
+def test_npm_integrity_matches_hashlib():
+    import base64
+
+    data = b"abc"
+    assert (
+        F.npm_integrity(data)
+        == "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
+    )
+
+
+def test_verify_tarball_rejects_tampering():
+    tgz = make_tgz("package/data/x.json", b"{}")
+    pin = pin_for(tgz)
+    F.verify_tarball(tgz, pin)
+    with pytest.raises(F.IntegrityError):
+        F.verify_tarball(tgz + b"x", pin)
+
+
+def test_extract_member_reads_only_named_file():
+    tgz = make_tgz("package/data/x.json", b'{"a": 1}')
+    assert F.extract_member(tgz, "package/data/x.json") == b'{"a": 1}'
+    with pytest.raises(F.IntegrityError):
+        F.extract_member(tgz, "package/data/missing.json")
+
+
+def test_fetch_one_with_local_archive(tmp_path, monkeypatch):
+    root = {
+        "data": {"id": F.PINS[0].text_id, "title": "Code du travail", "dateModif": "2026-12-03"}
+    }
+    tgz = make_tgz(F.PINS[0].member, json.dumps(root).encode())
+    pin = pin_for(tgz)
+    monkeypatch.setattr(F, "_http_get", lambda url: tgz)
+    entry = F.fetch_one(pin, tmp_path, registry_check=False)
+    assert entry["json_sha256"] == hashlib.sha256(json.dumps(root).encode()).hexdigest()
+    assert (tmp_path / "raw" / f"{pin.text_id}.json").exists()
+    # wrong root id is refused
+    bad = make_tgz(F.PINS[0].member, b'{"data": {"id": "OTHER"}}')
+    monkeypatch.setattr(F, "_http_get", lambda url: bad)
+    with pytest.raises(F.IntegrityError):
+        F.fetch_one(pin_for(bad), tmp_path / "b", registry_check=False)
+
+
+def test_manifest_keeps_fetched_at_when_hashes_are_unchanged(tmp_path):
+    lock = tmp_path / "corpus.lock.json"
+    entry = {"key": "k", "json_sha256": "aa"}
+    F.write_manifest([dict(entry)], lock)
+    first = json.loads(lock.read_text())
+    first["sources"][0]["fetched_at"] = "2020-01-01"
+    lock.write_text(json.dumps(first))
+    F.write_manifest([dict(entry)], lock)
+    assert json.loads(lock.read_text())["sources"][0]["fetched_at"] == "2020-01-01"
+    F.write_manifest([{"key": "k", "json_sha256": "bb"}], lock)
+    assert json.loads(lock.read_text())["sources"][0]["fetched_at"] != "2020-01-01"
+
+
+def test_verify_corpus_detects_drift(tmp_path):
+    (tmp_path / "raw").mkdir()
+    (tmp_path / "raw" / "a.json").write_text("{}")
+    lock = tmp_path / "l.json"
+    lock.write_text(
+        json.dumps(
+            {
+                "sources": [
+                    {
+                        "key": "a",
+                        "json_file": "raw/a.json",
+                        "json_sha256": hashlib.sha256(b"{}").hexdigest(),
+                    },
+                    {"key": "b", "json_file": "raw/b.json", "json_sha256": "x"},
+                ]
+            }
+        )
+    )
+    problems = F.verify_corpus(tmp_path, lock)
+    assert len(problems) == 1 and "b:" in problems[0]

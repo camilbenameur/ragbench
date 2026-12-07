@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "licence_notice": "Contains information published by the DILA on Legifrance (LEGI and KALI open-data bases) under the Licence Ouverte / Open Licence (Etalab). Redistributed through the SocialGouv legi-data and kali-data npm packages (Apache-2.0 code, experimental).",
+  "sources": [
+    {
+      "key": "code-du-travail",
+      "label": "Code du travail",
+      "package": "@socialgouv/legi-data",
+      "version": "2.583.0",
+      "tarball_url": "https://registry.npmjs.org/@socialgouv/legi-data/-/legi-data-2.583.0.tgz",
+      "tarball_sha512": "sha512-ZAhiz877E9iDP96DE8d4T/fDfGbzuzUTtKqUuFozT3BUpyfNwPMCBn0LB+79wP3YfZaWdMD1XGr9ugPJW7f02g==",
+      "tarball_sha256": "56b1e583c7760ee6cf86217a99df7f4eb44e84c9017a21cc9e65e6fc913ad77d",
+      "tarball_bytes": 12839171,
+      "member": "package/data/LEGITEXT000006072050.json",
+      "json_file": "raw/LEGITEXT000006072050.json",
+      "json_sha256": "b70ce651f41883a67602070a67c79ec10bb82e2b3b36ecbb380be1f75513e710",
+      "json_bytes": 56331500,
+      "text_id": "LEGITEXT000006072050",
+      "upstream_title": "Code du travail",
+      "upstream_date_modif": "2026-12-03",
+      "fetched_at": "2026-12-07"
+    },
+    {
+      "key": "syntec",
+      "label": "Convention collective Syntec (IDCC 1486)",
+      "package": "@socialgouv/kali-data",
+      "version": "3.538.0",
+      "tarball_url": "https://registry.npmjs.org/@socialgouv/kali-data/-/kali-data-3.538.0.tgz",
+      "tarball_sha512": "sha512-l0d3EYpWQ6wx+6VBH9qwRDi8KCJWecV3UYlE0UoGtarGS4HsPUdKxbdg8C1Zr8BhsUV6EvvAWQHySXyPBgbmhg==",
+      "tarball_sha256": "4aa6dcc128f8c9494ef4ac9c96023eda01b23d06133596835f27597a471064aa",
+      "tarball_bytes": 22678351,
+      "member": "package/data/KALICONT000005635173.json",
+      "json_file": "raw/KALICONT000005635173.json",
+      "json_sha256": "a8465b93f08ff3b933e95a4dede385e6a3ac44d1d5102a333635943e09d596f3",
+      "json_bytes": 4082476,
+      "text_id": "KALICONT000005635173",
+      "upstream_title": "Convention collective nationale des bureaux d'études techniques, des cabinets d'ingénieurs-conseils et des sociétés de conseils du 15 décembre 1987 mise à jour par avenant n° 46 du 16 juillet 2021 ",
+      "upstream_date_modif": null,
+      "fetched_at": "2026-12-07"
+    }
+  ]
+}
