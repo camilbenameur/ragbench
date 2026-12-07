@@ -43,7 +43,7 @@ jobs:
       - run: scripts/floci.sh up
       - run: scripts/infra-test.sh
       - run: uv sync --extra aws
-      - run: uv run pytest -m integration
+      - run: uv run pytest -m integration tests/integration
         env:
           AWS_ENDPOINT_URL: http://127.0.0.1:4566
       - run: scripts/infra-test.sh --destroy
