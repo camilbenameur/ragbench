@@ -1,0 +1,80 @@
+from ragbench import evaluate, retrieve
+from ragbench.embed import HashEmbedder
+from ragbench.questions import Question
+from ragbench.retrieve import Hit, Retriever, rrf, to_articles
+
+
+def h(pid, art=None):
+    return Hit(pid, art or pid, "s", None, "", [], 0.0)
+
+
+def test_rrf_scores_and_order():
+    a = [h("x"), h("y"), h("z")]
+    b = [h("y"), h("w")]
+    fused = rrf([a, b], k=60)
+    assert [x.passage_id for x in fused][:2] == ["y", "x"]  # y: 1/62 + 1/61 beats x: 1/61
+    assert abs(fused[0].score - (1 / 62 + 1 / 61)) < 1e-12
+    assert {x.passage_id for x in fused} == {"x", "y", "z", "w"}
+
+
+def test_rrf_k_changes_the_weight_of_rank():
+    a, b = [h("x"), h("y")], [h("y"), h("z"), h("x")]
+    s_small = {x.passage_id: x.score for x in rrf([a, b], k=1)}
+    s_big = {x.passage_id: x.score for x in rrf([a, b], k=1000)}
+    assert s_small["y"] > s_small["x"]  # y is 2nd and 1st, x is 1st and 3rd
+    assert abs(s_small["x"] - (1 / 2 + 1 / 4)) < 1e-12
+    assert abs(s_big["x"] - (1 / 1001 + 1 / 1003)) < 1e-12
+
+
+def test_to_articles_dedupes_keeping_best_rank():
+    hits = [h("a#1", "A"), h("b#0", "B"), h("a#0", "A"), h("c#0", "C")]
+    assert to_articles(hits) == ["A", "B", "C"]
+
+
+def test_lexical_finds_the_article(indexed_conn):
+    hits = retrieve.lexical(indexed_conn, "préavis de licenciement et ancienneté")
+    assert hits[0].article_id == "A3"
+    assert retrieve.lexical(indexed_conn, "") == []
+    assert retrieve.lexical(indexed_conn, "le la les") == []  # only stop words
+
+
+def test_lexical_handles_punctuation_and_quotes(indexed_conn):
+    assert retrieve.lexical(indexed_conn, "l'employeur: sécurité & santé ; 'x' | !") != []
+
+
+def test_vector_returns_cosine_similarity_order(indexed_conn):
+    e = HashEmbedder()
+    q = e.embed_queries(["durée légale de travail effectif trente-cinq heures"])[0]
+    hits = retrieve.vector(indexed_conn, q, limit=5)
+    assert hits[0].article_id == "A1"
+    assert [x.score for x in hits] == sorted((x.score for x in hits), reverse=True)
+
+
+def test_hybrid_and_modes(indexed_conn):
+    r = Retriever(indexed_conn, HashEmbedder())
+    for mode in retrieve.MODES:
+        assert to_articles(r.search("congé annuel deux jours et demi par mois", mode))[0] == "A2"
+    try:
+        r.search("x", "magic")
+    except ValueError as e:
+        assert "unknown mode" in str(e)
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def test_evaluation_report_end_to_end(indexed_conn, tmp_path):
+    r = Retriever(indexed_conn, HashEmbedder())
+    qs = [
+        Question("d1", "durée légale du travail effectif", ["A1"], True, "draft-dev", "dev"),
+        Question("d2", "préavis licenciement ancienneté", ["A3"], True, "draft-dev", "dev"),
+        Question("d3", "recette de la tarte aux pommes", [], False, "draft-dev", "dev"),
+    ]
+    per_mode = {m: evaluate.run_mode(r, qs, m) for m in retrieve.MODES}
+    assert all(len(v) == 2 for v in per_mode.values())  # the unanswerable one is not scored
+    rep = evaluate.build_report(
+        qs, per_mode, {"embedding_model": "hash", "rrf_k": 60, "candidates": 100}, n_boot=200
+    )
+    assert rep["publishable"] is False and rep["n_unanswerable_excluded"] == 1
+    assert len(rep["paired_differences"]) == 3 * len(evaluate.METRIC_NAMES)
+    j, m = evaluate.write_report(rep, tmp_path, "t")
+    assert j.exists() and "NOT PUBLISHABLE" in m.read_text()
