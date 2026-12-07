@@ -267,15 +267,19 @@ def test_llm_key_comes_from_secrets_manager_and_reaches_the_provider(cfg, cloud,
     class FakeProvider:
         name = "fake"
 
-        def __init__(self, model, api_key=None):
+        def __init__(self, base_url, model, api_key=None, **kw):
             seen.update(model=model, api_key=api_key)
 
-    monkeypatch.setattr(llm, "ProviderLLM", FakeProvider)
+    monkeypatch.setattr(llm, "OpenAICompatLLM", FakeProvider)
     monkeypatch.setattr(aws, "get_llm_key", lambda _cfg: "from-secrets-manager")
     monkeypatch.setattr(aws.AwsConfig, "from_env", classmethod(lambda cls, env=None: cfg))
     args = cli.argparse.Namespace(
-        llm="provider",
+        provider="openai-compat",
+        base_url="http://127.0.0.1:1/v1",
         model="m",
+        api_key_env="OPENAI_API_KEY",
+        timeout=5.0,
+        extra_body=None,
         max_usd=1.0,
         price_in=1.0,
         price_out=1.0,

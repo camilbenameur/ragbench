@@ -28,6 +28,13 @@ def make_record(q: Question, a, llm_name: str) -> dict:
         "expected_ids": q.expected_ids,
         "author": q.author,
         "split": q.split,
+        **answer_fields(a, llm_name),
+    }
+
+
+def answer_fields(a, llm_name: str) -> dict:
+    """The part of a record that comes from the generation step."""
+    return {
         "evidence_score": a.evidence_score,
         "passages": a.passages,
         "raw_output": a.raw_output,

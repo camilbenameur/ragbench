@@ -78,54 +78,91 @@ def test_wilson_interval():
     assert wilson_interval(0, 0)[0] != wilson_interval(0, 0)[0]  # nan
 
 
-class _Block:
-    def __init__(self, type_, text=""):
-        self.type, self.text = type_, text
+def _llm(handler, **kw):
+    import httpx
+
+    from ragbench.llm import OpenAICompatLLM
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    return OpenAICompatLLM("http://127.0.0.1:18080/v1/", "some-model", client=client, **kw)
 
 
-class _FakeMessages:
-    def __init__(self, reply):
-        self.reply, self.kwargs = reply, None
-
-    def create(self, **kwargs):
-        self.kwargs = kwargs
-        return self.reply
+def _reply(content, usage=None, **message):
+    return {
+        "choices": [{"message": {"role": "assistant", "content": content, **message}}],
+        "usage": usage or {"prompt_tokens": 12, "completion_tokens": 5},
+    }
 
 
-class _FakeClient:
-    def __init__(self, reply):
-        self.messages = _FakeMessages(reply)
+def test_openai_compat_request_shape_and_response_parsing(monkeypatch):
+    import httpx
 
+    monkeypatch.setenv("MY_KEY", "k-123")
+    seen = {}
 
-def test_provider_client_sends_system_and_user_separately_and_reads_text_and_usage():
-    from types import SimpleNamespace
+    def handler(request):
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers.get("authorization")
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json=_reply('{"a": 1}'))
 
-    from ragbench.llm import ProviderLLM
-
-    reply = SimpleNamespace(
-        content=[_Block("thinking", "ignored"), _Block("text", '{"a": '), _Block("text", "1}")],
-        usage=SimpleNamespace(input_tokens=12, output_tokens=5),
-    )
-    client = _FakeClient(reply)
-    llm = ProviderLLM("some-model", client=client)
+    llm = _llm(handler, api_key_env="MY_KEY", extra_body={"chat_template_kwargs": {"x": "low"}})
     res = llm.complete("SYS", "USER", 99)
     assert res.text == '{"a": 1}' and res.usage == Usage(12, 5) and res.model == "some-model"
-    assert client.messages.kwargs == {
-        "model": "some-model",
-        "max_tokens": 99,
-        "system": "SYS",
-        "messages": [{"role": "user", "content": "USER"}],
-    }
-    assert llm.name == "provider:some-model"
+    assert seen["url"] == "http://127.0.0.1:18080/v1/chat/completions"
+    assert seen["auth"] == "Bearer k-123"
+    assert seen["body"]["messages"] == [
+        {"role": "system", "content": "SYS"},
+        {"role": "user", "content": "USER"},
+    ]
+    assert seen["body"]["max_tokens"] == 99 and seen["body"]["model"] == "some-model"
+    assert seen["body"]["chat_template_kwargs"] == {"x": "low"}
+    assert llm.name == "openai-compat:some-model"
 
 
-def test_provider_without_a_key_in_the_environment_fails_before_any_request(monkeypatch):
-    from ragbench.llm import ProviderLLM
+def test_openai_compat_needs_no_key_for_a_local_server(monkeypatch):
+    import httpx
 
-    pytest.importorskip("provider_sdk")
-    monkeypatch.delenv("PROVIDER_API_KEY", raising=False)
-    with pytest.raises(RuntimeError, match="not set"):
-        ProviderLLM("m")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    seen = {}
+
+    def handler(request):
+        seen["auth"] = request.headers.get("authorization")
+        return httpx.Response(200, json=_reply("ok"))
+
+    _llm(handler).complete("s", "u", 5)
+    assert seen["auth"] is None
+
+
+def test_empty_content_with_reasoning_is_an_empty_answer_not_a_crash():
+    import httpx
+
+    llm = _llm(lambda r: httpx.Response(200, json=_reply("", reasoning_content="thinking...")))
+    assert llm.complete("s", "u", 5).text == ""
+    llm = _llm(lambda r: httpx.Response(200, json=_reply(None, reasoning_content="thinking...")))
+    assert llm.complete("s", "u", 5).text == ""
+
+
+def test_http_error_and_bad_shape_raise_runtime_error():
+    import httpx
+
+    with pytest.raises(RuntimeError, match="HTTP 500"):
+        _llm(lambda r: httpx.Response(500, text="boom")).complete("s", "u", 5)
+    with pytest.raises(RuntimeError, match="unexpected response"):
+        _llm(lambda r: httpx.Response(200, json={"choices": []})).complete("s", "u", 5)
+
+
+def test_openai_compat_behind_the_cost_guard_uses_real_usage():
+    import httpx
+
+    llm = _llm(
+        lambda r: httpx.Response(
+            200, json=_reply("x", usage={"prompt_tokens": 1000, "completion_tokens": 100})
+        )
+    )
+    g = GuardedLLM(llm, CostGuard(10.0, Pricing(1000.0, 1000.0)))
+    g.complete("", "hello", 10)
+    assert g.guard.spent == pytest.approx(1.1)
 
 
 def test_guard_estimate_is_more_pessimistic_than_the_plain_estimate():

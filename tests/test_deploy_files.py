@@ -19,7 +19,7 @@ def test_compose_wires_the_api_to_a_pgvector_database():
 def test_dockerfile_installs_locked_dependencies_and_serves():
     text = (ROOT / "Dockerfile").read_text()
     assert "uv sync --frozen" in text and 'CMD ["ragbench", "serve"' in text
-    assert "PROVIDER" not in text and "API_KEY" not in text  # no secret baked in the image
+    assert "API_KEY" not in text  # no secret baked in the image
 
 
 def test_ci_has_a_pgvector_service_and_the_recorded_replay():

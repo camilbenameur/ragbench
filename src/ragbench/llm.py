@@ -3,8 +3,10 @@
 - `StubLLM`: deterministic and offline. It answers by quoting the first sentence of the first
   passage it is shown. It exists to test the pipeline, the citation checker and the metric code.
   It says nothing about what a real model would do.
-- `ProviderLLM`: the LLM provider's official SDK, API key read from the environment, never from
-  a file of this repository. It is only constructed by an explicit command line choice.
+- `OpenAICompatLLM`: any server that speaks the OpenAI chat-completions protocol (hosted APIs,
+  llama.cpp `llama-server`, vLLM, Ollama...). The API key, if the server wants one, is read from an
+  environment variable, never from a file of this repository. It is only constructed by an
+  explicit command line choice.
 - `GuardedLLM`: wraps any of them with a `CostGuard` (`--max-usd`). Prices are never built in:
   they are passed by the caller, so no figure here can go stale or be wrong.
 """
@@ -142,36 +144,63 @@ class StubLLM:
         )
 
 
-class ProviderLLM:
-    """The provider's official SDK; the key comes from the environment. Tests inject a fake client, so
-    the response parsing is exercised but no request to the real service ever is."""
+class OpenAICompatLLM:
+    """Client for an OpenAI-compatible `POST {base_url}/chat/completions` endpoint, over httpx.
+
+    The key is read from the environment variable `api_key_env` and is optional: local servers
+    need none. `extra_body` is merged into the request (for example
+    `{"chat_template_kwargs": {"reasoning_effort": "low"}}` for gpt-oss on llama.cpp).
+    Tests inject an `httpx.Client` with a mock transport, so no request leaves the process.
+    """
 
     def __init__(
         self,
+        base_url: str,
         model: str,
-        api_key_env: str = "PROVIDER_API_KEY",
+        api_key_env: str = "OPENAI_API_KEY",
         api_key: str | None = None,
+        timeout: float = 120.0,
+        extra_body: dict | None = None,
         client=None,
     ):
         if client is None:
             try:
-                import provider_sdk
+                import httpx
             except ImportError as e:  # pragma: no cover
                 raise RuntimeError("install the 'llm' extra: uv sync --extra llm") from e
-            key = api_key or os.environ.get(api_key_env)
-            if not key:
-                raise RuntimeError(f"{api_key_env} is not set in the environment")
-            client = provider_sdk.Client(api_key=key)
+            client = httpx.Client(timeout=timeout)
         self.client = client
+        self.url = base_url.rstrip("/") + "/chat/completions"
         self.model = model
-        self.name = f"provider:{model}"
+        self.extra_body = dict(extra_body or {})
+        self.api_key = api_key or os.environ.get(api_key_env) or None
+        self.name = f"openai-compat:{model}"
 
     def complete(self, system: str, user: str, max_tokens: int) -> LLMResult:
-        r = self.client.messages.create(
-            model=self.model,
-            max_tokens=max_tokens,
-            system=system,
-            messages=[{"role": "user", "content": user}],
+        body = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "max_tokens": max_tokens,
+            "temperature": 0,
+            **self.extra_body,
+        }
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        r = self.client.post(self.url, json=body, headers=headers)
+        if r.status_code >= 400:
+            raise RuntimeError(f"{self.url} answered HTTP {r.status_code}: {r.text[:300]}")
+        data = r.json()
+        try:
+            message = data["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError) as e:
+            raise RuntimeError(f"unexpected response shape from {self.url}") from e
+        # `reasoning_content` (gpt-oss, other reasoning models) is never the answer.
+        text = message.get("content") or ""
+        usage = data.get("usage") or {}
+        return LLMResult(
+            text,
+            Usage(int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))),
+            self.model,
         )
-        text = "".join(b.text for b in r.content if getattr(b, "type", "") == "text")
-        return LLMResult(text, Usage(r.usage.input_tokens, r.usage.output_tokens), self.model)

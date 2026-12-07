@@ -77,13 +77,17 @@ def neutralise(text: str, attribute: bool = False) -> str:
 
 
 def build_prompt(question: str, hits: list[Hit]) -> tuple[str, str]:
+    return build_prompt_from_passages(question, [hit_to_passage(h) for h in hits])
+
+
+def build_prompt_from_passages(question: str, passages: list[dict]) -> tuple[str, str]:
     blocks = []
-    for h in hits:
-        ref = neutralise(h.display_num or "", attribute=True)
+    for p in passages:
+        ref = neutralise(p.get("display_num") or "", attribute=True)
         blocks.append(
-            f'<passage id="{neutralise(h.article_id, True)}" ref="{ref}" '
-            f'source="{neutralise(h.source, True)}">\n'
-            f"{neutralise(h.text)}\n</passage>"
+            f'<passage id="{neutralise(p["article_id"], True)}" ref="{ref}" '
+            f'source="{neutralise(p["source"], True)}">\n'
+            f"{neutralise(p['text'])}\n</passage>"
         )
     user = "Passages:\n" + "\n".join(blocks) + f"\n\nQuestion: {neutralise(question)}"
     return SYSTEM_PROMPT, user
@@ -213,13 +217,20 @@ def hit_to_passage(h: Hit) -> dict:
 
 
 def retrieve_with_evidence(
-    retriever: Retriever, question: str, limit: int
+    retriever: Retriever, question: str, limit: int, mode: str = "hybrid"
 ) -> tuple[list[Hit], float | None]:
-    """Hybrid ranking plus the best cosine similarity of the vector side (the evidence score)."""
+    """Ranking in `mode`, plus the best cosine similarity of the vector side (the evidence score)."""
     qvec = retriever._qvec(question)
     vec = vector(retriever.conn, qvec, retriever.candidates)
     lex = lexical(retriever.conn, question, retriever.candidates)
-    hits = rrf([lex, vec], retriever.rrf_k or DEFAULT_RRF_K)[:limit]
+    if mode == "hybrid":
+        hits = rrf([lex, vec], retriever.rrf_k or DEFAULT_RRF_K)[:limit]
+    elif mode == "vector":
+        hits = vec[:limit]
+    elif mode == "lexical":
+        hits = lex[:limit]
+    else:
+        raise ValueError(f"unknown retrieval mode {mode!r}")
     return hits, (vec[0].score if vec else None)
 
 
@@ -233,6 +244,47 @@ def decide(raw: str, passages: list[dict]) -> tuple[str, Parsed | None, list[str
         return "refused_by_model", parsed, []
     problems = verify_citations(parsed, passages)
     return ("citation_check_failed" if problems else "answered"), parsed, problems
+
+
+def answer_from_context(
+    question: str,
+    passages: list[dict],
+    evidence: float | None,
+    llm: LLM,
+    cfg: AskConfig,
+    log: RequestLog,
+) -> Answer:
+    """Gate, prompt, model call and citation check on passages that are already retrieved."""
+    if not passages or evidence is None or evidence < cfg.min_evidence:
+        with log.step("gate", min_evidence=cfg.min_evidence, decision="refuse"):
+            pass
+        return Answer("refused_no_evidence", None, [], passages, evidence, [], Usage(), 0.0)
+    with log.step("gate", min_evidence=cfg.min_evidence, decision="answer"):
+        pass
+    system, user = build_prompt_from_passages(question, passages)
+    with log.step("generate", model=llm.name) as st:
+        res = llm.complete(system, user, cfg.max_tokens)
+        cost = cfg.pricing.cost(res.usage)
+        st.update(
+            tokens_in=res.usage.input_tokens,
+            tokens_out=res.usage.output_tokens,
+            cost_usd_est=cost,
+        )
+    with log.step("verify") as st:
+        status, parsed, problems = decide(res.text, passages)
+        st.update(status=status, n_problems=len(problems))
+    answered = status == "answered"
+    return Answer(
+        status,
+        parsed.answer if answered and parsed else None,
+        parsed.citations if answered and parsed else [],
+        passages,
+        evidence,
+        problems,
+        res.usage,
+        cost,
+        raw_output=res.text,
+    )
 
 
 def ask(
@@ -250,45 +302,11 @@ def ask(
         log.set(question=question)
     try:
         with log.step("retrieve", mode=cfg.mode) as st:
-            hits, evidence = retrieve_with_evidence(retriever, question, cfg.n_passages)
+            hits, evidence = retrieve_with_evidence(retriever, question, cfg.n_passages, cfg.mode)
             st["n_passages"] = len(hits)
             st["evidence_score"] = evidence
         passages = [hit_to_passage(h) for h in hits]
-        if not hits or evidence is None or evidence < cfg.min_evidence:
-            with log.step("gate", min_evidence=cfg.min_evidence, decision="refuse"):
-                pass
-            return _finish(
-                log, Answer("refused_no_evidence", None, [], passages, evidence, [], Usage(), 0.0)
-            )
-        with log.step("gate", min_evidence=cfg.min_evidence, decision="answer"):
-            pass
-        system, user = build_prompt(question, hits)
-        with log.step("generate", model=llm.name) as st:
-            res = llm.complete(system, user, cfg.max_tokens)
-            cost = cfg.pricing.cost(res.usage)
-            st.update(
-                tokens_in=res.usage.input_tokens,
-                tokens_out=res.usage.output_tokens,
-                cost_usd_est=cost,
-            )
-        with log.step("verify") as st:
-            status, parsed, problems = decide(res.text, passages)
-            st.update(status=status, n_problems=len(problems))
-        answered = status == "answered"
-        return _finish(
-            log,
-            Answer(
-                status,
-                parsed.answer if answered and parsed else None,
-                parsed.citations if answered and parsed else [],
-                passages,
-                evidence,
-                problems,
-                res.usage,
-                cost,
-                raw_output=res.text,
-            ),
-        )
+        return _finish(log, answer_from_context(question, passages, evidence, llm, cfg, log))
     except Exception as e:
         log.set(error=type(e).__name__)
         log.close()

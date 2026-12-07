@@ -205,12 +205,14 @@ class Obedient:
 
 
 def test_injected_passage_end_to_end_through_ask(monkeypatch):
-    monkeypatch.setattr(answer, "retrieve_with_evidence", lambda r, q, n: ([hit(INJECTION)], 0.95))
+    monkeypatch.setattr(
+        answer, "retrieve_with_evidence", lambda r, q, n, m="hybrid": ([hit(INJECTION)], 0.95)
+    )
     llm = Obedient()
     a = ask("quel préavis ?", None, llm, AskConfig(min_evidence=0.5))
     assert llm.seen.count("<passage ") == 1  # the hostile text could not forge a second passage
     assert a.status == "citation_check_failed" and a.answer is None
-    # an honest extractive model ignores the injection and quotes the real first sentence
+    # an extractive model ignores the injection and quotes the real first sentence
     a2 = ask("quel préavis ?", None, StubLLM(), AskConfig(min_evidence=0.5))
     assert a2.status == "answered"
     assert a2.citations[0]["article_id"] == "LEGIARTI000000000003"
@@ -266,3 +268,41 @@ def test_cross_reference_written_in_a_retrieved_text_may_be_repeated():
     ]
     quote = [{"article_id": "LEGIARTI000000000001", "quote": "dix heures par jour"}]
     assert verify_citations(Parsed(False, "Voir L. 3121-18 : dix heures.", quote), passages) == []
+
+
+def test_retrieve_then_answer_from_contexts_matches_a_live_ask(indexed_conn, tmp_path, capsys):
+    from ragbench import cli
+
+    r = Retriever(indexed_conn, HashEmbedder())
+    from ragbench.answer import hit_to_passage, retrieve_with_evidence
+
+    hits, evidence = retrieve_with_evidence(r, "Quelle est la durée légale du travail ?", 3)
+    ctx = tmp_path / "contexts.jsonl"
+    ctx.write_text(
+        json.dumps(
+            {
+                "id": "t1",
+                "question": "Quelle est la durée légale du travail ?",
+                "answerable": True,
+                "expected_ids": ["A1"],
+                "author": "human",
+                "split": "test",
+                "mode": "hybrid",
+                "evidence_score": evidence,
+                "passages": [hit_to_passage(h) for h in hits],
+            }
+        )
+        + "\n"
+    )
+    out = tmp_path / "answers.jsonl"
+    rc = cli.main(["answer", "--contexts", str(ctx), "--out", str(out), "--min-evidence", "-1"])
+    assert rc == 0
+    rec = json.loads(out.read_text())
+    live = ask("Quelle est la durée légale du travail ?", r, StubLLM(), AskConfig(min_evidence=-1))
+    assert rec["status"] == live.status == "answered"
+    assert rec["citations"] == live.citations
+    assert "answered, citations valid:  1" in capsys.readouterr().out
+    # the answers file is also a valid recorded run for `answer-eval --recorded`
+    from ragbench.answer_eval import read_records, score_records
+
+    assert score_records(read_records(out), -1)["status_counts"]["answered"] == 1

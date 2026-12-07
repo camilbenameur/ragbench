@@ -1,7 +1,7 @@
 [project]
 name = "ragbench"
 version = "0.0.1"
-description = "Question answering with citations over French labour law, with measured retrieval (lexical vs vector vs hybrid). Prototype."
+description = "Cited question answering over French labour law, with measured retrieval (lexical vs vector vs hybrid)."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.12"
@@ -25,7 +25,7 @@ api = [
     "uvicorn>=0.55.0",
 ]
 llm = [
-    "provider_sdk>=2.17.0",
+    "httpx>=0.29.0",
 ]
 aws = [
     "boto3>=1.44.19",

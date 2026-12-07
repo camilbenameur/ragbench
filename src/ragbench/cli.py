@@ -1,4 +1,4 @@
-"""Command line: fetch, parse, embed, index, search, questions, eval."""
+"""Command line: fetch, parse, embed, index, search, questions, eval, retrieve, answer, ask, serve."""
 
 from __future__ import annotations
 
@@ -237,36 +237,43 @@ def cmd_eval(args) -> int:
 
 
 def _make_llm(args):
-    """`--llm stub` (default, offline) or `--llm provider` (paid calls, capped by --max-usd)."""
-    from .llm import CostGuard, GuardedLLM, Pricing, ProviderLLM, StubLLM
+    """`--provider stub` (default, offline) or `--provider openai-compat` (any OpenAI-compatible
+    chat-completions endpoint). Prices default to 0 (local models); a priced run needs a cap."""
+    from .llm import CostGuard, GuardedLLM, OpenAICompatLLM, Pricing, StubLLM
 
-    if args.llm == "stub":
+    if args.provider == "stub":
         return StubLLM(), Pricing(0.0, 0.0)
-    missing = [
-        n
-        for n, v in [
-            ("--model", args.model),
-            ("--max-usd", args.max_usd),
-            ("--price-in", args.price_in),
-            ("--price-out", args.price_out),
-        ]
-        if v is None
-    ]
-    if missing or not args.accept_paid_calls:
-        raise SystemExit(
-            "provider mode makes paid calls; it needs --accept-paid-calls and "
-            f"{', '.join(missing) or 'all of --model --max-usd --price-in --price-out'}"
-            " (prices in USD per million tokens, from the provider's price page)"
-        )
+    missing = [n for n, v in [("--base-url", args.base_url), ("--model", args.model)] if not v]
+    if missing:
+        raise SystemExit(f"--provider openai-compat needs {' and '.join(missing)}")
     pricing = Pricing(args.price_in, args.price_out)
+    if (pricing.input_per_mtok or pricing.output_per_mtok) and (
+        args.max_usd is None or not args.accept_paid_calls
+    ):
+        raise SystemExit(
+            "non-zero prices mean paid calls: pass --accept-paid-calls and a hard cap --max-usd"
+        )
+    try:
+        extra = json.loads(args.extra_body) if args.extra_body else {}
+    except json.JSONDecodeError as e:
+        raise SystemExit(f"--extra-body is not valid JSON: {e}") from e
+    if not isinstance(extra, dict):
+        raise SystemExit("--extra-body must be a JSON object")
     key = None
     if args.key_from_secrets_manager:
         from . import aws
 
         key = aws.get_llm_key(aws.AwsConfig.from_env())
-    return GuardedLLM(
-        ProviderLLM(args.model, api_key=key), CostGuard(args.max_usd, pricing)
-    ), pricing
+    inner = OpenAICompatLLM(
+        args.base_url,
+        args.model,
+        api_key_env=args.api_key_env,
+        api_key=key,
+        timeout=args.timeout,
+        extra_body=extra,
+    )
+    cap = args.max_usd if args.max_usd is not None else float("inf")
+    return GuardedLLM(inner, CostGuard(cap, pricing)), pricing
 
 
 def _ask_config(args, pricing):
@@ -296,6 +303,77 @@ def _upload_reports(args, *paths: Path) -> None:
     cfg = aws.AwsConfig.from_env()
     for p in paths:
         print(f"uploaded {p} to s3://{cfg.reports_bucket}/{aws.push_report(cfg, p)}")
+
+
+def cmd_retrieve(args) -> int:
+    """Retrieval only: write the passages and the evidence score of each question to a JSONL file."""
+    from .answer import hit_to_passage, retrieve_with_evidence
+
+    ids = {json.loads(line)["article_id"] for line in _passages_path(args).open()}
+    qs = qmod.load(args.questions, ids)
+    if args.split:
+        qs = [q for q in qs if q.split == args.split]
+    if not qs:
+        print("no question to retrieve for", file=sys.stderr)
+        return 1
+    r = _retriever(args)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    with args.out.open("w") as f:
+        for q in qs:
+            hits, evidence = retrieve_with_evidence(r, q.question, args.passages, args.mode)
+            rec = {
+                "id": q.id,
+                "question": q.question,
+                "answerable": q.answerable,
+                "expected_ids": q.expected_ids,
+                "author": q.author,
+                "split": q.split,
+                "mode": args.mode,
+                "evidence_score": evidence,
+                "passages": [hit_to_passage(h) for h in hits],
+            }
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    print(f"wrote {len(qs)} contexts to {args.out}")
+    return 0
+
+
+def cmd_answer(args) -> int:
+    """Generation only, from contexts written by `retrieve`: gate, model, citation check."""
+    from .answer import AskConfig, answer_from_context
+    from .answer_eval import answer_fields
+    from .obslog import RequestLog
+
+    contexts = [json.loads(line) for line in args.contexts.open() if line.strip()]
+    if not contexts:
+        print("no context to answer", file=sys.stderr)
+        return 1
+    llm, pricing = _make_llm(args)
+    cfg = AskConfig(n_passages=args.passages, min_evidence=args.min_evidence, pricing=pricing)
+    sink = _sink(args)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    counts: Counter = Counter()
+    with args.out.open("w") as f:
+        for c in contexts:
+            log = RequestLog(sink, "answer")
+            log.set(llm=llm.name)
+            a = answer_from_context(
+                c["question"], c["passages"][: args.passages], c["evidence_score"], llm, cfg, log
+            )
+            a.request_id = log.request_id
+            log.set(status=a.status, evidence_score=a.evidence_score)
+            log.close()
+            rec = {**c, **answer_fields(a, llm.name)}
+            rec.update(status=a.status, answer=a.answer, citations=a.citations, problems=a.problems)
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            counts[a.status] += 1
+    n = len(contexts)
+    refused = counts["refused_no_evidence"] + counts["refused_by_model"]
+    print(f"{n} questions -> {args.out}")
+    print(f"  answered, citations valid:  {counts['answered']}")
+    print(f"  abstained:                  {refused}")
+    print(f"  citation check failed:      {counts['citation_check_failed']}")
+    print(f"  malformed output:           {counts['malformed_output']}")
+    return 0
 
 
 def cmd_ask(args) -> int:
@@ -461,29 +539,58 @@ def main(argv: list[str] | None = None) -> int:
     retrieval_opts(ev_)
     ev_.set_defaults(func=cmd_eval)
 
-    def generation_opts(sp):
-        retrieval_opts(sp)
-        sp.add_argument("--llm", choices=["stub", "provider"], default="stub")
-        sp.add_argument("--model", help="provider mode: model name")
-        sp.add_argument("--max-usd", type=float, help="provider mode: hard spending cap")
-        sp.add_argument("--price-in", type=float, help="USD per million input tokens")
-        sp.add_argument("--price-out", type=float, help="USD per million output tokens")
+    def llm_opts(sp):
+        sp.add_argument("--provider", choices=["stub", "openai-compat"], default="stub")
+        sp.add_argument("--base-url", help="openai-compat: e.g. http://127.0.0.1:8080/v1")
+        sp.add_argument("--model", help="openai-compat: model name sent in the request")
+        sp.add_argument(
+            "--api-key-env",
+            default="OPENAI_API_KEY",
+            help="openai-compat: environment variable holding the key (optional for local servers)",
+        )
+        sp.add_argument("--timeout", type=float, default=120.0, help="seconds per request")
+        sp.add_argument(
+            "--extra-body",
+            help='openai-compat: JSON merged into the request, e.g. \'{"chat_template_kwargs": {"reasoning_effort": "low"}}\'',
+        )
+        sp.add_argument("--price-in", type=float, default=0.0, help="USD per million input tokens")
+        sp.add_argument(
+            "--price-out", type=float, default=0.0, help="USD per million output tokens"
+        )
+        sp.add_argument("--max-usd", type=float, help="hard spending cap (needed if prices > 0)")
         sp.add_argument("--accept-paid-calls", action="store_true")
         sp.add_argument("--passages", type=int, default=5)
         sp.add_argument("--min-evidence", type=float, default=0.87)
         sp.add_argument("--log", type=Path, help="structured log (JSONL), one line per request")
         sp.add_argument("--log-text", action="store_true", help="also log the question text")
         sp.add_argument(
+            "--key-from-secrets-manager",
+            action="store_true",
+            help="read the API key from the emulator's Secrets Manager",
+        )
+
+    def generation_opts(sp):
+        retrieval_opts(sp)
+        llm_opts(sp)
+        sp.add_argument(
             "--log-to-dynamodb",
             action="store_true",
             help="also write each request log to the DynamoDB table (local emulator, AWS_ENDPOINT_URL)",
         )
-        sp.add_argument(
-            "--key-from-secrets-manager",
-            action="store_true",
-            help="provider mode: read the API key from the emulator's Secrets Manager",
-        )
 
+    rt = sub.add_parser("retrieve", help="retrieve passages for a question file, write contexts")
+    rt.add_argument("--questions", type=Path, default=DEFAULT_QUESTIONS)
+    rt.add_argument("--split", choices=list(qmod.SPLITS))
+    rt.add_argument("--mode", choices=["lexical", "vector", "hybrid"], default="hybrid")
+    rt.add_argument("--passages", type=int, default=5)
+    rt.add_argument("--out", type=Path, required=True, help="contexts file (JSONL)")
+    retrieval_opts(rt)
+    rt.set_defaults(func=cmd_retrieve)
+    an = sub.add_parser("answer", help="answer from contexts written by `retrieve`, no database")
+    an.add_argument("--contexts", type=Path, required=True)
+    an.add_argument("--out", type=Path, required=True, help="answers file (JSONL)")
+    llm_opts(an)
+    an.set_defaults(func=cmd_answer)
     ak = sub.add_parser("ask", help="answer one question with checked citations")
     ak.add_argument("words", nargs="+")
     generation_opts(ak)
