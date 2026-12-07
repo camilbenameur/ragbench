@@ -11,6 +11,18 @@
 - Measured: recall@k, MRR and latency per mode with a paired bootstrap; citation validity and abstention for answers.
 - Infrastructure: a FastAPI service and Terraform for AWS, tested against a local AWS emulator.
 
+## Results
+
+Retrieval on the 60-question test set (45 answerable questions; article level; 95% bootstrap intervals):
+
+| Mode | recall@5 | recall@10 | MRR@10 |
+|---|---|---|---|
+| lexical | 0.55 [0.41, 0.70] | 0.65 [0.51, 0.78] | 0.44 [0.31, 0.57] |
+| vector | 0.79 [0.68, 0.90] | 0.85 [0.75, 0.94] | 0.68 [0.56, 0.79] |
+| hybrid | 0.77 [0.65, 0.88] | 0.86 [0.76, 0.96] | 0.69 [0.57, 0.81] |
+
+Vector and hybrid beat lexical on every metric (paired intervals exclude 0); vector and hybrid cannot be told apart on 45 questions. Lexical search mostly misses paraphrases: it puts an expected article in the top 5 for 6 of the 19 paraphrased questions, against 14 for vector. Full report: [evals/results/2026-12-07-184014-test.md](evals/results/2026-12-07-184014-test.md).
+
 ## Architecture
 
 ![Architecture: fetch, parse and embed feed PostgreSQL with pgvector and tsvector indexes; retrieve, answer and FastAPI serve from it; an eval harness and Terraform sit alongside](docs/architecture.svg)
@@ -42,7 +54,7 @@ uv run ragbench answer --contexts contexts.jsonl --out answers.jsonl \
 
 `ragbench eval` scores the three modes on a question file: recall@1/5/10, MRR@10, p50/p95 latency, and a paired bootstrap on the differences between modes. `ragbench answer-eval` scores citation validity, correct refusal and false refusal with Wilson intervals; `--recorded` re-scores saved answers with no retrieval and no model.
 
-The 60-question hand-written test set is in progress. Only a 10-question dev set exists today (`evals/dev.jsonl`), used to debug the pipeline; reports that include it are stamped not publishable, and no retrieval figures are claimed here. Format and rules: [evals/README.md](evals/README.md).
+The test set (`evals/questions.jsonl`) has 45 questions written from articles drawn at random with a fixed seed and 15 questions the corpus cannot answer. How it was built: [evals/README.md](evals/README.md).
 
 ## Infrastructure
 
@@ -57,6 +69,7 @@ AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration
 
 - The evidence threshold (`--min-evidence`, 0.87) was read off the 10 dev questions and is not calibrated.
 - The citation checker verifies provenance (ids and quotes come from the retrieved passages), not that a quote supports the claim.
+- The test questions were drafted by an LLM from the target article and checked against the text, not written by users or lawyers.
 - Answer quality with a real model has not been measured yet.
 - Terraform has never been applied to real AWS, and the emulator does not enforce IAM. This is not legal advice.
 

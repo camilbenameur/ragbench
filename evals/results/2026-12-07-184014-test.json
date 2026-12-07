@@ -1,0 +1,2963 @@
+{
+  "created": "2026-12-07T18:40:14+01:00",
+  "git_commit": "7738f13",
+  "embedding_model": "intfloat/multilingual-e5-small",
+  "rrf_k": 60,
+  "candidates": 100,
+  "corpus": "@socialgouv/legi-data@2.583.0, @socialgouv/kali-data@3.538.0",
+  "questions_file": "evals/questions.jsonl",
+  "split_filter": null,
+  "n_questions": 60,
+  "n_answerable": 45,
+  "n_unanswerable_excluded": 15,
+  "bootstrap": {
+    "resamples": 10000,
+    "seed": 0,
+    "paired": true
+  },
+  "publishable": true,
+  "not_publishable_reason": null,
+  "summary": {
+    "lexical": {
+      "n": 45,
+      "latency_ms_p50": 125.73641119524837,
+      "latency_ms_p95": 598.3030175790187,
+      "recall@1": {
+        "mean": 0.31666666666666665,
+        "ci95": [
+          0.18888888888888888,
+          0.45
+        ]
+      },
+      "recall@5": {
+        "mean": 0.55,
+        "ci95": [
+          0.4111111111111111,
+          0.7
+        ]
+      },
+      "recall@10": {
+        "mean": 0.65,
+        "ci95": [
+          0.5111111111111111,
+          0.7833333333333333
+        ]
+      },
+      "mrr@10": {
+        "mean": 0.435705467372134,
+        "ci95": [
+          0.3139770723104056,
+          0.566358024691358
+        ]
+      }
+    },
+    "vector": {
+      "n": 45,
+      "latency_ms_p50": 331.31945645436645,
+      "latency_ms_p95": 902.4475667625665,
+      "recall@1": {
+        "mean": 0.5277777777777778,
+        "ci95": [
+          0.3888888888888889,
+          0.6666666666666666
+        ]
+      },
+      "recall@5": {
+        "mean": 0.7944444444444444,
+        "ci95": [
+          0.6777777777777778,
+          0.9
+        ]
+      },
+      "recall@10": {
+        "mean": 0.85,
+        "ci95": [
+          0.75,
+          0.9388888888888889
+        ]
+      },
+      "mrr@10": {
+        "mean": 0.6759259259259259,
+        "ci95": [
+          0.5598148148148148,
+          0.7883333333333333
+        ]
+      }
+    },
+    "hybrid": {
+      "n": 45,
+      "latency_ms_p50": 493.366879876703,
+      "latency_ms_p95": 1264.9084785953162,
+      "recall@1": {
+        "mean": 0.5833333333333334,
+        "ci95": [
+          0.4444444444444444,
+          0.7222222222222222
+        ]
+      },
+      "recall@5": {
+        "mean": 0.7722222222222223,
+        "ci95": [
+          0.65,
+          0.8833333333333333
+        ]
+      },
+      "recall@10": {
+        "mean": 0.8611111111111112,
+        "ci95": [
+          0.7555555555555555,
+          0.9555555555555556
+        ]
+      },
+      "mrr@10": {
+        "mean": 0.6874603174603174,
+        "ci95": [
+          0.5678835978835979,
+          0.8072486772486772
+        ]
+      }
+    }
+  },
+  "paired_differences": [
+    {
+      "a": "lexical",
+      "b": "vector",
+      "metric": "recall@1",
+      "n": 45,
+      "diff_a_minus_b": -0.21111111111111114,
+      "ci95": [
+        -0.36666666666666664,
+        -0.05555555555555555
+      ]
+    },
+    {
+      "a": "lexical",
+      "b": "vector",
+      "metric": "recall@5",
+      "n": 45,
+      "diff_a_minus_b": -0.24444444444444435,
+      "ci95": [
+        -0.4,
+        -0.08888888888888889
+      ]
+    },
+    {
+      "a": "lexical",
+      "b": "vector",
+      "metric": "recall@10",
+      "n": 45,
+      "diff_a_minus_b": -0.19999999999999996,
+      "ci95": [
+        -0.35555555555555557,
+        -0.044444444444444446
+      ]
+    },
+    {
+      "a": "lexical",
+      "b": "vector",
+      "metric": "mrr@10",
+      "n": 45,
+      "diff_a_minus_b": -0.24022045855379193,
+      "ci95": [
+        -0.38049382716049385,
+        -0.09858024691358024
+      ]
+    },
+    {
+      "a": "lexical",
+      "b": "hybrid",
+      "metric": "recall@1",
+      "n": 45,
+      "diff_a_minus_b": -0.2666666666666667,
+      "ci95": [
+        -0.4,
+        -0.14444444444444443
+      ]
+    },
+    {
+      "a": "lexical",
+      "b": "hybrid",
+      "metric": "recall@5",
+      "n": 45,
+      "diff_a_minus_b": -0.2222222222222222,
+      "ci95": [
+        -0.36666666666666664,
+        -0.08888888888888889
+      ]
+    },
+    {
+      "a": "lexical",
+      "b": "hybrid",
+      "metric": "recall@10",
+      "n": 45,
+      "diff_a_minus_b": -0.21111111111111114,
+      "ci95": [
+        -0.34444444444444444,
+        -0.07777777777777778
+      ]
+    },
+    {
+      "a": "lexical",
+      "b": "hybrid",
+      "metric": "mrr@10",
+      "n": 45,
+      "diff_a_minus_b": -0.25175485008818344,
+      "ci95": [
+        -0.3594620811287478,
+        -0.1508289241622575
+      ]
+    },
+    {
+      "a": "vector",
+      "b": "hybrid",
+      "metric": "recall@1",
+      "n": 45,
+      "diff_a_minus_b": -0.05555555555555558,
+      "ci95": [
+        -0.2111111111111111,
+        0.1
+      ]
+    },
+    {
+      "a": "vector",
+      "b": "hybrid",
+      "metric": "recall@5",
+      "n": 45,
+      "diff_a_minus_b": 0.022222222222222143,
+      "ci95": [
+        -0.08888888888888889,
+        0.13333333333333333
+      ]
+    },
+    {
+      "a": "vector",
+      "b": "hybrid",
+      "metric": "recall@10",
+      "n": 45,
+      "diff_a_minus_b": -0.011111111111111183,
+      "ci95": [
+        -0.08888888888888889,
+        0.07777777777777778
+      ]
+    },
+    {
+      "a": "vector",
+      "b": "hybrid",
+      "metric": "mrr@10",
+      "n": 45,
+      "diff_a_minus_b": -0.011534391534391508,
+      "ci95": [
+        -0.12195767195767196,
+        0.10380952380952381
+      ]
+    }
+  ],
+  "per_question": {
+    "lexical": [
+      {
+        "id": "test-code-L-01",
+        "latency_ms": 18032.396036200225,
+        "top10": [
+          "KALIARTI000018659221",
+          "LEGIARTI000018521596",
+          "KALIARTI000029264470",
+          "KALIARTI000047513900",
+          "KALIARTI000029330142",
+          "KALIARTI000047513845",
+          "LEGIARTI000037584116",
+          "KALIARTI000047006955",
+          "LEGIARTI000006904615",
+          "LEGIARTI000023755158"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-02",
+        "latency_ms": 118.95014019683003,
+        "top10": [
+          "LEGIARTI000033025260",
+          "LEGIARTI000048600478",
+          "LEGIARTI000028698457",
+          "LEGIARTI000037386056",
+          "LEGIARTI000006904053",
+          "KALIARTI000031260466",
+          "KALIARTI000031635970",
+          "LEGIARTI000037386088",
+          "LEGIARTI000054336979",
+          "KALIARTI000041549531"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.2
+      },
+      {
+        "id": "test-code-L-03",
+        "latency_ms": 115.79170217737556,
+        "top10": [
+          "LEGIARTI000018530263",
+          "LEGIARTI000053220675",
+          "LEGIARTI000043893868",
+          "LEGIARTI000018530362",
+          "LEGIARTI000036483569",
+          "LEGIARTI000033769436",
+          "LEGIARTI000032044975",
+          "LEGIARTI000024777412",
+          "LEGIARTI000043889948",
+          "LEGIARTI000043909039"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-04",
+        "latency_ms": 152.3530720733106,
+        "top10": [
+          "LEGIARTI000033370930",
+          "LEGIARTI000033407470",
+          "LEGIARTI000047926233",
+          "LEGIARTI000006902379",
+          "LEGIARTI000037385630",
+          "LEGIARTI000049905524",
+          "LEGIARTI000054334324",
+          "LEGIARTI000050927401",
+          "LEGIARTI000031013463",
+          "LEGIARTI000043893868"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.25
+      },
+      {
+        "id": "test-code-L-05",
+        "latency_ms": 161.60662099719048,
+        "top10": [
+          "LEGIARTI000045906948",
+          "LEGIARTI000045138964",
+          "LEGIARTI000045524491",
+          "LEGIARTI000049482369",
+          "LEGIARTI000045906956",
+          "LEGIARTI000045906950",
+          "LEGIARTI000046322687",
+          "LEGIARTI000049482365",
+          "LEGIARTI000045525930",
+          "LEGIARTI000048723520"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-06",
+        "latency_ms": 93.83263578638434,
+        "top10": [
+          "LEGIARTI000043521814",
+          "LEGIARTI000018537362",
+          "KALIARTI000049764138",
+          "KALIARTI000044253107",
+          "LEGIARTI000024777412",
+          "LEGIARTI000049905524",
+          "KALIARTI000029264470",
+          "KALIARTI000046033577",
+          "LEGIARTI000042683521",
+          "KALIARTI000044253082"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.1111111111111111
+      },
+      {
+        "id": "test-code-L-07",
+        "latency_ms": 111.30911996588111,
+        "top10": [
+          "KALIARTI000044253134",
+          "KALIARTI000047513900",
+          "KALIARTI000044253107",
+          "KALIARTI000018659228",
+          "KALIARTI000047006939",
+          "KALIARTI000047513829",
+          "LEGIARTI000034594332",
+          "LEGIARTI000049461587",
+          "KALIARTI000044253146",
+          "KALIARTI000047513898"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-08",
+        "latency_ms": 176.10116209834814,
+        "top10": [
+          "LEGIARTI000048590598",
+          "LEGIARTI000032171278",
+          "LEGIARTI000038610149",
+          "LEGIARTI000048590558",
+          "KALIARTI000018659221",
+          "KALIARTI000047006882",
+          "LEGIARTI000036483371",
+          "KALIARTI000051664689",
+          "LEGIARTI000044056617",
+          "LEGIARTI000042661080"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-09",
+        "latency_ms": 107.82649321481586,
+        "top10": [
+          "LEGIARTI000038613180",
+          "LEGIARTI000055155246",
+          "LEGIARTI000018533194",
+          "LEGIARTI000018533050",
+          "LEGIARTI000045445785",
+          "LEGIARTI000041973758",
+          "LEGIARTI000049776808",
+          "KALIARTI000028465402",
+          "KALIARTI000028465405",
+          "KALIARTI000018659221"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-10",
+        "latency_ms": 185.72090286761522,
+        "top10": [
+          "LEGIARTI000050927401",
+          "LEGIARTI000046562814",
+          "LEGIARTI000043890060",
+          "LEGIARTI000046565210",
+          "LEGIARTI000043894074",
+          "LEGIARTI000053976794",
+          "LEGIARTI000046862246",
+          "LEGIARTI000047715547",
+          "LEGIARTI000046077923",
+          "LEGIARTI000046862242"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.3333333333333333
+      },
+      {
+        "id": "test-code-L-11",
+        "latency_ms": 88.46517000347376,
+        "top10": [
+          "LEGIARTI000006903651",
+          "LEGIARTI000006903650",
+          "LEGIARTI000036261950",
+          "KALIARTI000047513831",
+          "LEGIARTI000006901000",
+          "KALIARTI000047513841",
+          "LEGIARTI000037386018",
+          "LEGIARTI000037385300",
+          "LEGIARTI000031058167",
+          "KALIARTI000005851319"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-12",
+        "latency_ms": 147.75173040106893,
+        "top10": [
+          "KALIARTI000053434111",
+          "KALIARTI000053769476",
+          "LEGIARTI000051218281",
+          "LEGIARTI000039785085",
+          "KALIARTI000049764132",
+          "LEGIARTI000031013981",
+          "LEGIARTI000006903796",
+          "LEGIARTI000024777412",
+          "KALIARTI000047348367",
+          "KALIARTI000047348370"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.25
+      },
+      {
+        "id": "test-code-L-13",
+        "latency_ms": 119.98811084777117,
+        "top10": [
+          "LEGIARTI000043893843",
+          "LEGIARTI000046562814",
+          "LEGIARTI000043893881",
+          "LEGIARTI000043894091",
+          "KALIARTI000027661900",
+          "LEGIARTI000043909039",
+          "LEGIARTI000045676869",
+          "LEGIARTI000043893967",
+          "LEGIARTI000050943213",
+          "LEGIARTI000045676882"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-14",
+        "latency_ms": 119.34605287387967,
+        "top10": [
+          "LEGIARTI000049905524",
+          "KALIARTI000029264470",
+          "KALIARTI000047348382",
+          "KALIARTI000049764140",
+          "LEGIARTI000018521462",
+          "LEGIARTI000036262892",
+          "LEGIARTI000031087436",
+          "LEGIARTI000033020174",
+          "LEGIARTI000033510031",
+          "KALIARTI000018659221"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-15",
+        "latency_ms": 125.73641119524837,
+        "top10": [
+          "LEGIARTI000037388213",
+          "LEGIARTI000038892953",
+          "LEGIARTI000018524744",
+          "LEGIARTI000039348464",
+          "LEGIARTI000054334605",
+          "LEGIARTI000048583229",
+          "LEGIARTI000054316603",
+          "LEGIARTI000046454647",
+          "LEGIARTI000054318769",
+          "LEGIARTI000050929365"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-16",
+        "latency_ms": 169.0588449127972,
+        "top10": [
+          "KALIARTI000043104137",
+          "KALIARTI000045170469",
+          "LEGIARTI000042674137",
+          "LEGIARTI000042674145",
+          "LEGIARTI000036483371",
+          "LEGIARTI000026549801",
+          "LEGIARTI000051829698",
+          "LEGIARTI000048589866",
+          "KALIARTI000047348384",
+          "KALIARTI000018659221"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-17",
+        "latency_ms": 889.6172880195081,
+        "top10": [
+          "KALIARTI000018659221",
+          "KALIARTI000050228704",
+          "KALIARTI000005851688",
+          "KALIARTI000029264470",
+          "KALIARTI000049764138",
+          "KALIARTI000005851690",
+          "LEGIARTI000044946857",
+          "LEGIARTI000033020094",
+          "LEGIARTI000042674165",
+          "LEGIARTI000047453545"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-18",
+        "latency_ms": 170.93490902334452,
+        "top10": [
+          "KALIARTI000005851649",
+          "LEGIARTI000038895180",
+          "LEGIARTI000006903115",
+          "LEGIARTI000049461587",
+          "LEGIARTI000033006773",
+          "LEGIARTI000031012174",
+          "LEGIARTI000044628242",
+          "KALIARTI000047348387",
+          "LEGIARTI000037385300",
+          "KALIARTI000005851651"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-19",
+        "latency_ms": 125.33758906647563,
+        "top10": [
+          "LEGIARTI000054527125",
+          "LEGIARTI000043908383",
+          "LEGIARTI000043894091",
+          "LEGIARTI000045677182",
+          "LEGIARTI000036483371",
+          "LEGIARTI000047715509",
+          "LEGIARTI000037386025",
+          "LEGIARTI000033024916",
+          "LEGIARTI000049905524",
+          "LEGIARTI000043893865"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-20",
+        "latency_ms": 135.15145797282457,
+        "top10": [
+          "LEGIARTI000048700917",
+          "LEGIARTI000051219948",
+          "LEGIARTI000048700911",
+          "LEGIARTI000035644096",
+          "LEGIARTI000053003183",
+          "LEGIARTI000037387774",
+          "LEGIARTI000053003192",
+          "LEGIARTI000036761771",
+          "LEGIARTI000052432448",
+          "LEGIARTI000037388985"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-21",
+        "latency_ms": 262.6176932826638,
+        "top10": [
+          "KALIARTI000041549546",
+          "LEGIARTI000048590252",
+          "LEGIARTI000054337187",
+          "LEGIARTI000053572443",
+          "LEGIARTI000044539699",
+          "KALIARTI000029629167",
+          "LEGIARTI000039644960",
+          "LEGIARTI000054326916",
+          "LEGIARTI000037064956",
+          "LEGIARTI000054320698"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.125
+      },
+      {
+        "id": "test-code-L-22",
+        "latency_ms": 489.0387440100312,
+        "top10": [
+          "LEGIARTI000053976794",
+          "KALIARTI000049620750",
+          "LEGIARTI000043891119",
+          "LEGIARTI000043890553",
+          "LEGIARTI000043891306",
+          "LEGIARTI000046563093",
+          "KALIARTI000027661883",
+          "LEGIARTI000054527125",
+          "LEGIARTI000054140243",
+          "LEGIARTI000043908383"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.25
+      },
+      {
+        "id": "test-code-L-23",
+        "latency_ms": 186.12756999209523,
+        "top10": [
+          "LEGIARTI000046194076",
+          "LEGIARTI000036761849",
+          "LEGIARTI000031060460",
+          "LEGIARTI000035643899",
+          "LEGIARTI000036762276",
+          "LEGIARTI000036762254",
+          "LEGIARTI000035653151",
+          "LEGIARTI000036761844",
+          "LEGIARTI000033008810",
+          "LEGIARTI000024693509"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.14285714285714285
+      },
+      {
+        "id": "test-code-L-24",
+        "latency_ms": 210.3144209831953,
+        "top10": [
+          "LEGIARTI000006904416",
+          "LEGIARTI000037386025",
+          "LEGIARTI000049854563",
+          "LEGIARTI000044633048",
+          "LEGIARTI000006904415",
+          "LEGIARTI000048590568",
+          "LEGIARTI000049816295",
+          "LEGIARTI000048686222",
+          "KALIARTI000047513825",
+          "LEGIARTI000048590598"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-25",
+        "latency_ms": 317.73692183196545,
+        "top10": [
+          "LEGIARTI000027550383",
+          "LEGIARTI000038893018",
+          "LEGIARTI000048590534",
+          "LEGIARTI000042487808",
+          "LEGIARTI000048600576",
+          "LEGIARTI000029134371",
+          "LEGIARTI000048590547",
+          "KALIARTI000047006980",
+          "LEGIARTI000053271696",
+          "LEGIARTI000046873593"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-26",
+        "latency_ms": 216.51760442182422,
+        "top10": [
+          "LEGIARTI000037386016",
+          "LEGIARTI000038951829",
+          "KALIARTI000041549531",
+          "LEGIARTI000051395725",
+          "KALIARTI000018659221",
+          "LEGIARTI000006903996",
+          "LEGIARTI000041824939",
+          "LEGIARTI000041771400",
+          "LEGIARTI000050744369",
+          "LEGIARTI000037386088"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-R-D-01",
+        "latency_ms": 118.72391542419791,
+        "top10": [
+          "LEGIARTI000018530867",
+          "LEGIARTI000025021363",
+          "LEGIARTI000024777412",
+          "LEGIARTI000025739706",
+          "LEGIARTI000045386457",
+          "LEGIARTI000018530925",
+          "LEGIARTI000036483735",
+          "LEGIARTI000028140403",
+          "LEGIARTI000036483569",
+          "LEGIARTI000018530948"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.16666666666666666
+      },
+      {
+        "id": "test-code-R-D-02",
+        "latency_ms": 32.7380308881402,
+        "top10": [
+          "LEGIARTI000046882710",
+          "LEGIARTI000043128555",
+          "LEGIARTI000018529280",
+          "LEGIARTI000043128529",
+          "LEGIARTI000018524864",
+          "LEGIARTI000018527711",
+          "LEGIARTI000006903270",
+          "LEGIARTI000006903262",
+          "LEGIARTI000049153139",
+          "LEGIARTI000006903269"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-R-D-03",
+        "latency_ms": 93.45581522211432,
+        "top10": [
+          "LEGIARTI000050741558",
+          "LEGIARTI000043891901",
+          "LEGIARTI000053034855",
+          "LEGIARTI000050742293",
+          "LEGIARTI000050742322",
+          "LEGIARTI000045651883",
+          "LEGIARTI000050746003",
+          "LEGIARTI000051374362",
+          "LEGIARTI000050742388",
+          "LEGIARTI000035653166"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.3333333333333333
+      },
+      {
+        "id": "test-code-R-D-04",
+        "latency_ms": 92.43496740236878,
+        "top10": [
+          "LEGIARTI000018526996",
+          "LEGIARTI000018527010",
+          "LEGIARTI000018527002",
+          "LEGIARTI000018526976",
+          "LEGIARTI000018526974",
+          "LEGIARTI000024113186",
+          "LEGIARTI000043893865",
+          "LEGIARTI000049754344",
+          "LEGIARTI000042050270",
+          "LEGIARTI000041979697"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-R-D-05",
+        "latency_ms": 112.40448476746678,
+        "top10": [
+          "LEGIARTI000036407573",
+          "LEGIARTI000047452231",
+          "LEGIARTI000035640669",
+          "LEGIARTI000036409881",
+          "LEGIARTI000036262854",
+          "LEGIARTI000051382809",
+          "LEGIARTI000047452226",
+          "LEGIARTI000043909039",
+          "KALIARTI000049620733",
+          "LEGIARTI000047452269"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-R-D-06",
+        "latency_ms": 110.28146790340543,
+        "top10": [
+          "LEGIARTI000038032423",
+          "LEGIARTI000018525986",
+          "LEGIARTI000033730547",
+          "LEGIARTI000031976499",
+          "LEGIARTI000049127259",
+          "LEGIARTI000049127323",
+          "LEGIARTI000049125075",
+          "LEGIARTI000049127314",
+          "LEGIARTI000033664281",
+          "LEGIARTI000031976517"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.5
+      },
+      {
+        "id": "test-syntec-01",
+        "latency_ms": 118.36306005716324,
+        "top10": [
+          "KALIARTI000005851569",
+          "KALIARTI000024464259",
+          "KALIARTI000047006923",
+          "KALIARTI000047513819",
+          "KALIARTI000053434066",
+          "KALIARTI000049764138",
+          "KALIARTI000019797869",
+          "KALIARTI000047513883",
+          "KALIARTI000041549536",
+          "KALIARTI000031964549"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-syntec-02",
+        "latency_ms": 135.75907237827778,
+        "top10": [
+          "KALIARTI000049764140",
+          "KALIARTI000047348420",
+          "KALIARTI000029264470",
+          "KALIARTI000047348462",
+          "KALIARTI000047513923",
+          "KALIARTI000047348428",
+          "KALIARTI000044253134",
+          "KALIARTI000046033539",
+          "KALIARTI000046435282",
+          "KALIARTI000028465393"
+        ],
+        "recall@1": 0.25,
+        "recall@5": 0.75,
+        "recall@10": 0.75,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-03",
+        "latency_ms": 98.33841910585761,
+        "top10": [
+          "KALIARTI000020137454",
+          "KALIARTI000018659221",
+          "KALIARTI000047513813",
+          "KALIARTI000046033581",
+          "KALIARTI000044253082",
+          "KALIARTI000031260486",
+          "KALIARTI000050228704",
+          "KALIARTI000049764147",
+          "KALIARTI000055028180",
+          "KALIARTI000055028198"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-syntec-04",
+        "latency_ms": 134.27156070247293,
+        "top10": [
+          "KALIARTI000048974826",
+          "KALIARTI000048974833",
+          "KALIARTI000048974824",
+          "KALIARTI000048974831",
+          "KALIARTI000048974822",
+          "KALIARTI000048974828",
+          "KALIARTI000021291205",
+          "KALIARTI000047006923",
+          "KALIARTI000049300385",
+          "KALIARTI000052038181"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-05",
+        "latency_ms": 167.1818420290947,
+        "top10": [
+          "KALIARTI000047006962",
+          "KALIARTI000047006939",
+          "KALIARTI000047513853",
+          "LEGIARTI000041979697",
+          "KALIARTI000053769476",
+          "KALIARTI000047513829",
+          "KALIARTI000053434111",
+          "KALIARTI000047006980",
+          "LEGIARTI000044628242",
+          "LEGIARTI000047926120"
+        ],
+        "recall@1": 0.5,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-06",
+        "latency_ms": 160.32622382044792,
+        "top10": [
+          "KALIARTI000043104158",
+          "KALIARTI000043104137",
+          "KALIARTI000042258121",
+          "KALIARTI000042258101",
+          "KALIARTI000041549531",
+          "KALIARTI000023561418",
+          "KALIARTI000047007015",
+          "KALIARTI000042085814",
+          "KALIARTI000038115637",
+          "KALIARTI000041549532"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-07",
+        "latency_ms": 297.1499301493168,
+        "top10": [
+          "KALIARTI000047006882",
+          "KALIARTI000005851316",
+          "KALIARTI000005851310",
+          "KALIARTI000047652051",
+          "KALIARTI000018659221",
+          "KALIARTI000005851306",
+          "KALIARTI000044253132",
+          "KALIARTI000005851354",
+          "KALIARTI000047652029",
+          "KALIARTI000005851319"
+        ],
+        "recall@1": 0.5,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-08",
+        "latency_ms": 120.85445178672671,
+        "top10": [
+          "KALIARTI000053434090",
+          "KALIARTI000047006962",
+          "KALIARTI000047513853",
+          "KALIARTI000053434065",
+          "KALIARTI000053434085",
+          "KALIARTI000005851314",
+          "KALIARTI000049764140",
+          "KALIARTI000047348428",
+          "KALIARTI000053434120",
+          "KALIARTI000050228704"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-syntec-09",
+        "latency_ms": 96.25506913289428,
+        "top10": [
+          "KALIARTI000055028197",
+          "KALIARTI000054091944",
+          "KALIARTI000055028196",
+          "KALIARTI000055028179",
+          "KALIARTI000055133869",
+          "KALIARTI000055028205",
+          "KALIARTI000055028198",
+          "KALIARTI000055028195",
+          "KALIARTI000055028199",
+          "KALIARTI000055028178"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.3333333333333333
+      },
+      {
+        "id": "test-syntec-10",
+        "latency_ms": 78.74260284006596,
+        "top10": [
+          "KALIARTI000005851354",
+          "KALIARTI000005851345",
+          "KALIARTI000047006882",
+          "KALIARTI000047006880",
+          "KALIARTI000047652023",
+          "KALIARTI000044253144",
+          "KALIARTI000047652015",
+          "KALIARTI000005851310",
+          "KALIARTI000047652029",
+          "KALIARTI000047652051"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-11",
+        "latency_ms": 50.88262911885977,
+        "top10": [
+          "KALIARTI000020137454",
+          "KALIARTI000030579163",
+          "KALIARTI000047348387",
+          "KALIARTI000030582668",
+          "KALIARTI000018659221",
+          "KALIARTI000018659208",
+          "KALIARTI000026804529",
+          "KALIARTI000031587530",
+          "KALIARTI000027931650",
+          "KALIARTI000005851652"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.5
+      },
+      {
+        "id": "test-syntec-12",
+        "latency_ms": 625.619085971266,
+        "top10": [
+          "KALIARTI000027931650",
+          "KALIARTI000027931645",
+          "KALIARTI000027931640",
+          "KALIARTI000026804529",
+          "KALIARTI000027931642",
+          "KALIARTI000044040656",
+          "KALIARTI000028465381",
+          "KALIARTI000027931646",
+          "KALIARTI000031964549",
+          "KALIARTI000031964526"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-13",
+        "latency_ms": 111.17964889854193,
+        "top10": [
+          "KALIARTI000051664677",
+          "KALIARTI000018659221",
+          "KALIARTI000023561418",
+          "KALIARTI000025805097",
+          "KALIARTI000039748322",
+          "KALIARTI000005851301",
+          "KALIARTI000047651985",
+          "LEGIARTI000041976515",
+          "KALIARTI000053502239",
+          "LEGIARTI000049049406"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.5,
+        "mrr@10": 0.1111111111111111
+      }
+    ],
+    "vector": [
+      {
+        "id": "test-code-L-01",
+        "latency_ms": 1352.0461902953684,
+        "top10": [
+          "LEGIARTI000006904606",
+          "LEGIARTI000006904603",
+          "LEGIARTI000023755165",
+          "LEGIARTI000031927706",
+          "LEGIARTI000006904615",
+          "LEGIARTI000018521596",
+          "LEGIARTI000006904623",
+          "LEGIARTI000006904625",
+          "LEGIARTI000024504189",
+          "LEGIARTI000006904629"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-02",
+        "latency_ms": 864.6716610528529,
+        "top10": [
+          "LEGIARTI000043128477",
+          "LEGIARTI000006904053",
+          "LEGIARTI000043128469",
+          "LEGIARTI000043128487",
+          "LEGIARTI000043128482",
+          "LEGIARTI000041771471",
+          "LEGIARTI000030996769",
+          "LEGIARTI000018523984",
+          "LEGIARTI000021342709",
+          "LEGIARTI000037872706"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.5
+      },
+      {
+        "id": "test-code-L-03",
+        "latency_ms": 276.5527982264757,
+        "top10": [
+          "LEGIARTI000050926713",
+          "LEGIARTI000032044975",
+          "LEGIARTI000032044942",
+          "LEGIARTI000037024217",
+          "LEGIARTI000053220713",
+          "LEGIARTI000032044935",
+          "LEGIARTI000050927607",
+          "LEGIARTI000050927613",
+          "LEGIARTI000047715574",
+          "LEGIARTI000032044940"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.1
+      },
+      {
+        "id": "test-code-L-04",
+        "latency_ms": 263.03370436653495,
+        "top10": [
+          "LEGIARTI000018524896",
+          "LEGIARTI000045676595",
+          "LEGIARTI000018524836",
+          "LEGIARTI000046824806",
+          "LEGIARTI000043891741",
+          "LEGIARTI000018524842",
+          "LEGIARTI000029235495",
+          "LEGIARTI000043891765",
+          "LEGIARTI000046823018",
+          "LEGIARTI000036483045"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-05",
+        "latency_ms": 655.5778835900128,
+        "top10": [
+          "LEGIARTI000043405429",
+          "LEGIARTI000045524644",
+          "LEGIARTI000045524491",
+          "LEGIARTI000045524495",
+          "LEGIARTI000045906948",
+          "LEGIARTI000043405483",
+          "LEGIARTI000045906944",
+          "LEGIARTI000045906956",
+          "LEGIARTI000044630220",
+          "LEGIARTI000045524493"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-06",
+        "latency_ms": 405.786010902375,
+        "top10": [
+          "LEGIARTI000018524420",
+          "LEGIARTI000018524604",
+          "LEGIARTI000018524424",
+          "LEGIARTI000042683521",
+          "LEGIARTI000020080269",
+          "LEGIARTI000020080256",
+          "LEGIARTI000043521812",
+          "LEGIARTI000038951495",
+          "LEGIARTI000028650443",
+          "LEGIARTI000045950381"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.25
+      },
+      {
+        "id": "test-code-L-07",
+        "latency_ms": 397.2005289979279,
+        "top10": [
+          "LEGIARTI000019017587",
+          "KALIARTI000042668889",
+          "LEGIARTI000018526976",
+          "LEGIARTI000036404989",
+          "LEGIARTI000018535577",
+          "LEGIARTI000036404987",
+          "LEGIARTI000018526946",
+          "LEGIARTI000048600574",
+          "KALIARTI000044253150",
+          "LEGIARTI000006901789"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-08",
+        "latency_ms": 332.9128799960017,
+        "top10": [
+          "LEGIARTI000019870524",
+          "LEGIARTI000018533136",
+          "LEGIARTI000031059776",
+          "LEGIARTI000025076605",
+          "LEGIARTI000038613218",
+          "LEGIARTI000006649529",
+          "LEGIARTI000038895180",
+          "LEGIARTI000018765053",
+          "LEGIARTI000036262792",
+          "LEGIARTI000018526292"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-09",
+        "latency_ms": 195.22995688021183,
+        "top10": [
+          "LEGIARTI000038613180",
+          "LEGIARTI000018533224",
+          "LEGIARTI000018533220",
+          "LEGIARTI000020464946",
+          "LEGIARTI000049905629",
+          "LEGIARTI000034643952",
+          "LEGIARTI000018533262",
+          "LEGIARTI000049853427",
+          "LEGIARTI000049854421",
+          "LEGIARTI000054167633"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-10",
+        "latency_ms": 909.9687626585364,
+        "top10": [
+          "LEGIARTI000043890060",
+          "LEGIARTI000043893790",
+          "LEGIARTI000043894074",
+          "LEGIARTI000043893856",
+          "LEGIARTI000046562814",
+          "LEGIARTI000046565210",
+          "LEGIARTI000043893792",
+          "LEGIARTI000053976794",
+          "LEGIARTI000043890106",
+          "LEGIARTI000045676879"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-11",
+        "latency_ms": 331.31945645436645,
+        "top10": [
+          "LEGIARTI000006903651",
+          "LEGIARTI000006901000",
+          "LEGIARTI000006901023",
+          "LEGIARTI000036212577",
+          "LEGIARTI000036212612",
+          "LEGIARTI000006901024",
+          "LEGIARTI000018537618",
+          "LEGIARTI000006901001",
+          "LEGIARTI000006904415",
+          "LEGIARTI000036762096"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-12",
+        "latency_ms": 608.304173219949,
+        "top10": [
+          "LEGIARTI000039785085",
+          "LEGIARTI000042913106",
+          "LEGIARTI000041865032",
+          "LEGIARTI000041865029",
+          "LEGIARTI000041865026",
+          "LEGIARTI000042168254",
+          "LEGIARTI000020080261",
+          "LEGIARTI000028688445",
+          "LEGIARTI000044338426",
+          "KALIARTI000044253132"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-13",
+        "latency_ms": 508.398799225688,
+        "top10": [
+          "LEGIARTI000036483021",
+          "LEGIARTI000043894147",
+          "LEGIARTI000031571246",
+          "LEGIARTI000045677119",
+          "LEGIARTI000043893843",
+          "LEGIARTI000036483495",
+          "LEGIARTI000043909039",
+          "LEGIARTI000045676911",
+          "LEGIARTI000045677250",
+          "LEGIARTI000045676871"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.2
+      },
+      {
+        "id": "test-code-L-14",
+        "latency_ms": 236.51129938662052,
+        "top10": [
+          "LEGIARTI000006902793",
+          "LEGIARTI000006902581",
+          "LEGIARTI000018518957",
+          "KALIARTI000029330146",
+          "LEGIARTI000036262892",
+          "LEGIARTI000021342274",
+          "LEGIARTI000033509923",
+          "KALIARTI000049764140",
+          "LEGIARTI000018534391",
+          "LEGIARTI000006902594"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-15",
+        "latency_ms": 238.23185916990042,
+        "top10": [
+          "LEGIARTI000037388213",
+          "LEGIARTI000038892953",
+          "LEGIARTI000006903883",
+          "LEGIARTI000018767241",
+          "LEGIARTI000018524664",
+          "LEGIARTI000037388230",
+          "LEGIARTI000050943179",
+          "LEGIARTI000018524744",
+          "LEGIARTI000018524842",
+          "LEGIARTI000024040883"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-16",
+        "latency_ms": 1492.0043791644275,
+        "top10": [
+          "LEGIARTI000037385769",
+          "LEGIARTI000048589866",
+          "LEGIARTI000022265871",
+          "LEGIARTI000028687439",
+          "LEGIARTI000036419616",
+          "LEGIARTI000006904020",
+          "LEGIARTI000038952026",
+          "LEGIARTI000028697902",
+          "LEGIARTI000018523025",
+          "LEGIARTI000018523015"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.3333333333333333
+      },
+      {
+        "id": "test-code-L-17",
+        "latency_ms": 426.0573838837445,
+        "top10": [
+          "LEGIARTI000047453541",
+          "LEGIARTI000035653060",
+          "KALIARTI000029264470",
+          "KALIARTI000028465388",
+          "KALIARTI000049764140",
+          "LEGIARTI000022926937",
+          "LEGIARTI000036483269",
+          "LEGIARTI000037389682",
+          "LEGIARTI000022357096",
+          "KALIARTI000053434098"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-18",
+        "latency_ms": 231.31685005500913,
+        "top10": [
+          "LEGIARTI000038895180",
+          "LEGIARTI000036483392",
+          "LEGIARTI000033022632",
+          "LEGIARTI000018533372",
+          "LEGIARTI000027799503",
+          "LEGIARTI000049905663",
+          "LEGIARTI000049905629",
+          "LEGIARTI000033022647",
+          "LEGIARTI000050824026",
+          "KALIARTI000026123280"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.125
+      },
+      {
+        "id": "test-code-L-19",
+        "latency_ms": 184.86241390928626,
+        "top10": [
+          "LEGIARTI000043893871",
+          "LEGIARTI000033024909",
+          "LEGIARTI000046563093",
+          "LEGIARTI000043908383",
+          "LEGIARTI000025279822",
+          "LEGIARTI000043890327",
+          "LEGIARTI000033769346",
+          "LEGIARTI000046563774",
+          "LEGIARTI000045676722",
+          "LEGIARTI000046563751"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-20",
+        "latency_ms": 368.31988114863634,
+        "top10": [
+          "LEGIARTI000052432448",
+          "LEGIARTI000053198088",
+          "LEGIARTI000053198104",
+          "LEGIARTI000052432446",
+          "LEGIARTI000036483408",
+          "LEGIARTI000052437017",
+          "LEGIARTI000031059776",
+          "LEGIARTI000036226387",
+          "LEGIARTI000036405169",
+          "LEGIARTI000035627452"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.25
+      },
+      {
+        "id": "test-code-L-21",
+        "latency_ms": 210.10193694382906,
+        "top10": [
+          "KALIARTI000041549546",
+          "LEGIARTI000050924189",
+          "LEGIARTI000038005568",
+          "LEGIARTI000054337187",
+          "LEGIARTI000038923483",
+          "LEGIARTI000043025856",
+          "LEGIARTI000054336607",
+          "LEGIARTI000036409990",
+          "LEGIARTI000054703482",
+          "LEGIARTI000048698976"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-22",
+        "latency_ms": 872.3627831786871,
+        "top10": [
+          "LEGIARTI000043890553",
+          "LEGIARTI000049898800",
+          "KALIARTI000027661897",
+          "LEGIARTI000045676725",
+          "LEGIARTI000053786012",
+          "LEGIARTI000045677115",
+          "LEGIARTI000053976794",
+          "LEGIARTI000046563093",
+          "LEGIARTI000033740738",
+          "LEGIARTI000045649823"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-23",
+        "latency_ms": 365.33666402101517,
+        "top10": [
+          "LEGIARTI000018525302",
+          "LEGIARTI000035653151",
+          "KALIARTI000028465388",
+          "LEGIARTI000035653106",
+          "LEGIARTI000045524634",
+          "LEGIARTI000018533308",
+          "LEGIARTI000045655560",
+          "LEGIARTI000045655568",
+          "LEGIARTI000006901814",
+          "LEGIARTI000039678037"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.5
+      },
+      {
+        "id": "test-code-L-24",
+        "latency_ms": 172.57685773074627,
+        "top10": [
+          "LEGIARTI000006904415",
+          "LEGIARTI000006904416",
+          "LEGIARTI000006904417",
+          "LEGIARTI000018521965",
+          "LEGIARTI000006904414",
+          "LEGIARTI000021342990",
+          "LEGIARTI000006901604",
+          "LEGIARTI000018527505",
+          "LEGIARTI000043797503",
+          "LEGIARTI000054336490"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.5
+      },
+      {
+        "id": "test-code-L-25",
+        "latency_ms": 189.96898271143436,
+        "top10": [
+          "LEGIARTI000027550383",
+          "LEGIARTI000018526191",
+          "LEGIARTI000053731270",
+          "LEGIARTI000034644045",
+          "LEGIARTI000006903828",
+          "LEGIARTI000038893018",
+          "LEGIARTI000048590534",
+          "LEGIARTI000042050265",
+          "LEGIARTI000018524816",
+          "LEGIARTI000048600619"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-26",
+        "latency_ms": 257.64714274555445,
+        "top10": [
+          "LEGIARTI000037386016",
+          "LEGIARTI000038951829",
+          "LEGIARTI000037385971",
+          "LEGIARTI000041771361",
+          "LEGIARTI000006904059",
+          "LEGIARTI000018523984",
+          "LEGIARTI000041771414",
+          "LEGIARTI000037386088",
+          "LEGIARTI000037386018",
+          "LEGIARTI000006904037"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-R-D-01",
+        "latency_ms": 671.966552734375,
+        "top10": [
+          "LEGIARTI000018530925",
+          "LEGIARTI000018530919",
+          "LEGIARTI000030680359",
+          "LEGIARTI000036483572",
+          "LEGIARTI000045386457",
+          "LEGIARTI000018530771",
+          "LEGIARTI000018530948",
+          "LEGIARTI000018530915",
+          "LEGIARTI000036483569",
+          "LEGIARTI000018530867"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-R-D-02",
+        "latency_ms": 196.74099003896117,
+        "top10": [
+          "LEGIARTI000047666451",
+          "LEGIARTI000018529574",
+          "LEGIARTI000043841170",
+          "LEGIARTI000034670067",
+          "LEGIARTI000025818905",
+          "LEGIARTI000049153139",
+          "LEGIARTI000032095627",
+          "LEGIARTI000025818909",
+          "LEGIARTI000028457376",
+          "LEGIARTI000038623445"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-R-D-03",
+        "latency_ms": 233.32348465919495,
+        "top10": [
+          "LEGIARTI000053034855",
+          "LEGIARTI000022926975",
+          "LEGIARTI000035653166",
+          "LEGIARTI000050742293",
+          "LEGIARTI000050746021",
+          "LEGIARTI000019353525",
+          "LEGIARTI000019353538",
+          "LEGIARTI000019353532",
+          "LEGIARTI000022926899",
+          "LEGIARTI000019353692"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-R-D-04",
+        "latency_ms": 178.09517588466406,
+        "top10": [
+          "LEGIARTI000018526996",
+          "LEGIARTI000018527010",
+          "LEGIARTI000024113186",
+          "LEGIARTI000018526992",
+          "LEGIARTI000018526998",
+          "LEGIARTI000037561611",
+          "LEGIARTI000018526986",
+          "LEGIARTI000018526324",
+          "LEGIARTI000018526976",
+          "LEGIARTI000018527002"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-R-D-05",
+        "latency_ms": 266.1779150366783,
+        "top10": [
+          "LEGIARTI000036407573",
+          "LEGIARTI000025282453",
+          "LEGIARTI000036409844",
+          "LEGIARTI000025282451",
+          "LEGIARTI000033014803",
+          "LEGIARTI000047452231",
+          "LEGIARTI000025282449",
+          "LEGIARTI000035640669",
+          "LEGIARTI000047715545",
+          "LEGIARTI000033769545"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-R-D-06",
+        "latency_ms": 235.71135103702545,
+        "top10": [
+          "LEGIARTI000031976479",
+          "LEGIARTI000018525980",
+          "LEGIARTI000018525986",
+          "LEGIARTI000031976523",
+          "LEGIARTI000034369208",
+          "LEGIARTI000049127323",
+          "LEGIARTI000006903722",
+          "LEGIARTI000038032423",
+          "LEGIARTI000031976517",
+          "LEGIARTI000045368580"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.3333333333333333
+      },
+      {
+        "id": "test-syntec-01",
+        "latency_ms": 336.0033091157675,
+        "top10": [
+          "KALIARTI000005851569",
+          "KALIARTI000019732088",
+          "KALIARTI000024683676",
+          "KALIARTI000047006908",
+          "KALIARTI000024464259",
+          "KALIARTI000044253024",
+          "KALIARTI000044159283",
+          "KALIARTI000005851574",
+          "KALIARTI000047513810",
+          "KALIARTI000049306367"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-syntec-02",
+        "latency_ms": 265.7900997437537,
+        "top10": [
+          "KALIARTI000047348420",
+          "KALIARTI000049764140",
+          "KALIARTI000029330146",
+          "KALIARTI000029264470",
+          "KALIARTI000005851640",
+          "KALIARTI000029330160",
+          "KALIARTI000005851638",
+          "KALIARTI000046435282",
+          "KALIARTI000029330162",
+          "KALIARTI000029330150"
+        ],
+        "recall@1": 0.25,
+        "recall@5": 0.75,
+        "recall@10": 0.75,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-03",
+        "latency_ms": 516.7321460321546,
+        "top10": [
+          "KALIARTI000026123282",
+          "KALIARTI000023561415",
+          "KALIARTI000041549552",
+          "KALIARTI000031260488",
+          "KALIARTI000027757151",
+          "KALIARTI000025167922",
+          "KALIARTI000041549550",
+          "LEGIARTI000028689593",
+          "KALIARTI000026804537",
+          "KALIARTI000022017898"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-syntec-04",
+        "latency_ms": 278.71612599119544,
+        "top10": [
+          "KALIARTI000048974824",
+          "KALIARTI000048974826",
+          "KALIARTI000049300380",
+          "KALIARTI000048974833",
+          "KALIARTI000047551142",
+          "KALIARTI000048974831",
+          "KALIARTI000048974828",
+          "KALIARTI000048974822",
+          "KALIARTI000048150747",
+          "KALIARTI000051694849"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.5
+      },
+      {
+        "id": "test-syntec-05",
+        "latency_ms": 351.26634081825614,
+        "top10": [
+          "KALIARTI000047513853",
+          "KALIARTI000018659221",
+          "KALIARTI000053769476",
+          "LEGIARTI000006901007",
+          "KALIARTI000029264470",
+          "KALIARTI000028465405",
+          "KALIARTI000005851648",
+          "KALIARTI000044253117",
+          "KALIARTI000005851323",
+          "KALIARTI000049764140"
+        ],
+        "recall@1": 0.5,
+        "recall@5": 0.5,
+        "recall@10": 0.5,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-06",
+        "latency_ms": 551.7198257148266,
+        "top10": [
+          "KALIARTI000043104158",
+          "KALIARTI000043104134",
+          "KALIARTI000042258099",
+          "KALIARTI000043104155",
+          "KALIARTI000043104151",
+          "KALIARTI000043104148",
+          "KALIARTI000047007013",
+          "KALIARTI000043104144",
+          "KALIARTI000042258121",
+          "KALIARTI000042258118"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-07",
+        "latency_ms": 372.42566514760256,
+        "top10": [
+          "KALIARTI000044253116",
+          "KALIARTI000005851310",
+          "KALIARTI000005851304",
+          "KALIARTI000005851303",
+          "KALIARTI000042085830",
+          "KALIARTI000005851306",
+          "KALIARTI000041549552",
+          "KALIARTI000047652051",
+          "KALIARTI000042258118",
+          "KALIARTI000047513885"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.5,
+        "mrr@10": 0.125
+      },
+      {
+        "id": "test-syntec-08",
+        "latency_ms": 234.58998696878552,
+        "top10": [
+          "KALIARTI000028465398",
+          "KALIARTI000005851316",
+          "KALIARTI000044253062",
+          "KALIARTI000047348387",
+          "KALIARTI000049764132",
+          "KALIARTI000044253028",
+          "KALIARTI000029264470",
+          "KALIARTI000044253056",
+          "KALIARTI000053434090",
+          "KALIARTI000044253150"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.5,
+        "recall@10": 0.5,
+        "mrr@10": 0.2
+      },
+      {
+        "id": "test-syntec-09",
+        "latency_ms": 253.17877298220992,
+        "top10": [
+          "KALIARTI000055028199",
+          "KALIARTI000055028196",
+          "KALIARTI000055028195",
+          "KALIARTI000055028184",
+          "KALIARTI000054091944",
+          "KALIARTI000055028178",
+          "KALIARTI000051694849",
+          "KALIARTI000054091952",
+          "KALIARTI000054225667",
+          "KALIARTI000055028205"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.5
+      },
+      {
+        "id": "test-syntec-10",
+        "latency_ms": 455.1700297743082,
+        "top10": [
+          "KALIARTI000005851354",
+          "KALIARTI000047513885",
+          "KALIARTI000005851351",
+          "KALIARTI000047652051",
+          "KALIARTI000005851310",
+          "KALIARTI000005851347",
+          "KALIARTI000005851345",
+          "KALIARTI000047651982",
+          "KALIARTI000047006882",
+          "KALIARTI000047652012"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-11",
+        "latency_ms": 572.7126537822187,
+        "top10": [
+          "KALIARTI000030582668",
+          "KALIARTI000030579163",
+          "KALIARTI000046052535",
+          "KALIARTI000044253154",
+          "KALIARTI000031635970",
+          "KALIARTI000031260466",
+          "KALIARTI000005851375",
+          "KALIARTI000036835616",
+          "KALIARTI000048150743",
+          "KALIARTI000031260486"
+        ],
+        "recall@1": 0.5,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-12",
+        "latency_ms": 274.66634986922145,
+        "top10": [
+          "KALIARTI000027931650",
+          "KALIARTI000026804537",
+          "KALIARTI000027931640",
+          "KALIARTI000027931645",
+          "KALIARTI000027931643",
+          "KALIARTI000027931642",
+          "KALIARTI000054091952",
+          "KALIARTI000027931651",
+          "KALIARTI000027661895",
+          "KALIARTI000027757131"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-13",
+        "latency_ms": 285.57091299444437,
+        "top10": [
+          "KALIARTI000051694835",
+          "KALIARTI000053502239",
+          "KALIARTI000031964526",
+          "KALIARTI000053497375",
+          "KALIARTI000051694820",
+          "KALIARTI000051694823",
+          "KALIARTI000027931651",
+          "KALIARTI000023561418",
+          "KALIARTI000053502241",
+          "KALIARTI000032730120"
+        ],
+        "recall@1": 0.5,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      }
+    ],
+    "hybrid": [
+      {
+        "id": "test-code-L-01",
+        "latency_ms": 516.2649471312761,
+        "top10": [
+          "LEGIARTI000018521596",
+          "LEGIARTI000006904615",
+          "LEGIARTI000023755165",
+          "LEGIARTI000006904603",
+          "LEGIARTI000006904606",
+          "LEGIARTI000037584116",
+          "KALIARTI000047513900",
+          "LEGIARTI000018521590",
+          "LEGIARTI000018521588",
+          "KALIARTI000018659221"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.2
+      },
+      {
+        "id": "test-code-L-02",
+        "latency_ms": 524.4993562810123,
+        "top10": [
+          "LEGIARTI000006904053",
+          "LEGIARTI000043128469",
+          "LEGIARTI000041771471",
+          "LEGIARTI000028698460",
+          "LEGIARTI000033025260",
+          "LEGIARTI000030996769",
+          "LEGIARTI000028698457",
+          "LEGIARTI000028698463",
+          "LEGIARTI000054336490",
+          "LEGIARTI000043128487"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-03",
+        "latency_ms": 571.3428501039743,
+        "top10": [
+          "LEGIARTI000032044975",
+          "LEGIARTI000018530263",
+          "LEGIARTI000053220713",
+          "LEGIARTI000043948530",
+          "LEGIARTI000033769516",
+          "LEGIARTI000032980660",
+          "LEGIARTI000050927586",
+          "LEGIARTI000022494857",
+          "LEGIARTI000050927600",
+          "LEGIARTI000050926713"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-04",
+        "latency_ms": 532.9645588062704,
+        "top10": [
+          "LEGIARTI000033407470",
+          "LEGIARTI000050943175",
+          "LEGIARTI000006902627",
+          "LEGIARTI000038951954",
+          "LEGIARTI000048843974",
+          "LEGIARTI000045676871",
+          "LEGIARTI000018524896",
+          "LEGIARTI000033370930",
+          "LEGIARTI000045676595",
+          "LEGIARTI000047850989"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-05",
+        "latency_ms": 1300.6839090958238,
+        "top10": [
+          "LEGIARTI000045906948",
+          "LEGIARTI000045524491",
+          "LEGIARTI000045906956",
+          "LEGIARTI000045138964",
+          "LEGIARTI000045525930",
+          "LEGIARTI000045906950",
+          "LEGIARTI000043405429",
+          "LEGIARTI000045524634",
+          "LEGIARTI000044630220",
+          "LEGIARTI000047908385"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.14285714285714285
+      },
+      {
+        "id": "test-code-L-06",
+        "latency_ms": 182.24888807162642,
+        "top10": [
+          "LEGIARTI000042683521",
+          "LEGIARTI000043521812",
+          "LEGIARTI000043521814",
+          "KALIARTI000044253107",
+          "LEGIARTI000044972553",
+          "KALIARTI000049764138",
+          "LEGIARTI000019353569",
+          "LEGIARTI000035623944",
+          "LEGIARTI000028650443",
+          "LEGIARTI000045950381"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-07",
+        "latency_ms": 252.60464381426573,
+        "top10": [
+          "LEGIARTI000019017587",
+          "LEGIARTI000049854421",
+          "KALIARTI000044253107",
+          "LEGIARTI000018535577",
+          "KALIARTI000026804513",
+          "LEGIARTI000037385300",
+          "KALIARTI000026912334",
+          "LEGIARTI000018535581",
+          "KALIARTI000044253134",
+          "KALIARTI000042668889"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-08",
+        "latency_ms": 213.28787365928292,
+        "top10": [
+          "LEGIARTI000018526292",
+          "LEGIARTI000036262792",
+          "LEGIARTI000043893940",
+          "LEGIARTI000033287547",
+          "LEGIARTI000043909039",
+          "LEGIARTI000022357066",
+          "LEGIARTI000019870524",
+          "LEGIARTI000048590598",
+          "LEGIARTI000018533136",
+          "LEGIARTI000032171278"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.14285714285714285
+      },
+      {
+        "id": "test-code-L-09",
+        "latency_ms": 332.8982791863382,
+        "top10": [
+          "LEGIARTI000038613180",
+          "LEGIARTI000018533224",
+          "LEGIARTI000045445785",
+          "LEGIARTI000054167633",
+          "LEGIARTI000018533194",
+          "LEGIARTI000018533178",
+          "LEGIARTI000049905629",
+          "LEGIARTI000018533245",
+          "LEGIARTI000018533090",
+          "LEGIARTI000031012101"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-10",
+        "latency_ms": 300.3605338744819,
+        "top10": [
+          "LEGIARTI000043890060",
+          "LEGIARTI000046562814",
+          "LEGIARTI000043894074",
+          "LEGIARTI000046565210",
+          "LEGIARTI000053976794",
+          "LEGIARTI000043890106",
+          "LEGIARTI000043891901",
+          "LEGIARTI000046077923",
+          "LEGIARTI000043890975",
+          "LEGIARTI000045677243"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-11",
+        "latency_ms": 421.2567643262446,
+        "top10": [
+          "LEGIARTI000006903651",
+          "LEGIARTI000006901000",
+          "LEGIARTI000006901023",
+          "LEGIARTI000006903650",
+          "LEGIARTI000036762096",
+          "KALIARTI000005851319",
+          "LEGIARTI000006901001",
+          "LEGIARTI000018537694",
+          "LEGIARTI000018537722",
+          "LEGIARTI000036212577"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-12",
+        "latency_ms": 1301.1553171090782,
+        "top10": [
+          "LEGIARTI000039785085",
+          "LEGIARTI000041865032",
+          "LEGIARTI000047321611",
+          "KALIARTI000053434111",
+          "KALIARTI000053769476",
+          "LEGIARTI000042913106",
+          "LEGIARTI000051218281",
+          "LEGIARTI000041865029",
+          "KALIARTI000049764132",
+          "LEGIARTI000041865026"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-13",
+        "latency_ms": 1081.032162066549,
+        "top10": [
+          "LEGIARTI000043893843",
+          "LEGIARTI000043909039",
+          "KALIARTI000027661900",
+          "LEGIARTI000043893886",
+          "LEGIARTI000045677250",
+          "LEGIARTI000043894091",
+          "LEGIARTI000045676871",
+          "LEGIARTI000043893881",
+          "LEGIARTI000045677151",
+          "LEGIARTI000046562814"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-14",
+        "latency_ms": 493.366879876703,
+        "top10": [
+          "LEGIARTI000036262892",
+          "KALIARTI000049764140",
+          "KALIARTI000029264470",
+          "LEGIARTI000006902793",
+          "LEGIARTI000018518957",
+          "LEGIARTI000036262800",
+          "LEGIARTI000018534391",
+          "LEGIARTI000047962458",
+          "LEGIARTI000033509923",
+          "LEGIARTI000049905524"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.25
+      },
+      {
+        "id": "test-code-L-15",
+        "latency_ms": 314.1575250774622,
+        "top10": [
+          "LEGIARTI000037388213",
+          "LEGIARTI000038892953",
+          "LEGIARTI000018524744",
+          "LEGIARTI000050940242",
+          "LEGIARTI000053606086",
+          "LEGIARTI000050943213",
+          "LEGIARTI000037388491",
+          "LEGIARTI000054316603",
+          "LEGIARTI000006903883",
+          "LEGIARTI000018767241"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-16",
+        "latency_ms": 383.7004452943802,
+        "top10": [
+          "LEGIARTI000048589866",
+          "LEGIARTI000042674145",
+          "KALIARTI000045170469",
+          "LEGIARTI000037385961",
+          "LEGIARTI000006904020",
+          "LEGIARTI000026549801",
+          "LEGIARTI000037385654",
+          "LEGIARTI000052437237",
+          "LEGIARTI000037386056",
+          "LEGIARTI000042674137"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-L-17",
+        "latency_ms": 496.0785210132599,
+        "top10": [
+          "LEGIARTI000047453541",
+          "LEGIARTI000047453545",
+          "KALIARTI000051664656",
+          "KALIARTI000028465384",
+          "KALIARTI000005851688",
+          "KALIARTI000018659221",
+          "KALIARTI000053434056",
+          "KALIARTI000005851638",
+          "KALIARTI000005851645",
+          "KALIARTI000053434074"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-18",
+        "latency_ms": 1274.7947960160673,
+        "top10": [
+          "LEGIARTI000038895180",
+          "LEGIARTI000033006773",
+          "LEGIARTI000033022632",
+          "LEGIARTI000033022647",
+          "LEGIARTI000006903115",
+          "LEGIARTI000049905663",
+          "KALIARTI000005851649",
+          "LEGIARTI000038837111",
+          "LEGIARTI000033022629",
+          "LEGIARTI000033022623"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.25
+      },
+      {
+        "id": "test-code-L-19",
+        "latency_ms": 1138.8159459456801,
+        "top10": [
+          "LEGIARTI000043908383",
+          "LEGIARTI000035653203",
+          "LEGIARTI000043893865",
+          "LEGIARTI000033024916",
+          "LEGIARTI000043893871",
+          "LEGIARTI000025279822",
+          "LEGIARTI000043894091",
+          "LEGIARTI000036483917",
+          "LEGIARTI000045676889",
+          "LEGIARTI000045676765"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.2
+      },
+      {
+        "id": "test-code-L-20",
+        "latency_ms": 825.2301239408553,
+        "top10": [
+          "LEGIARTI000052432448",
+          "LEGIARTI000053198088",
+          "LEGIARTI000053198104",
+          "LEGIARTI000047171312",
+          "LEGIARTI000052432610",
+          "LEGIARTI000052432446",
+          "LEGIARTI000036483408",
+          "LEGIARTI000036761771",
+          "LEGIARTI000043975208",
+          "LEGIARTI000052436998"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.16666666666666666
+      },
+      {
+        "id": "test-code-L-21",
+        "latency_ms": 733.8920668698847,
+        "top10": [
+          "KALIARTI000041549546",
+          "LEGIARTI000054337187",
+          "LEGIARTI000054326916",
+          "LEGIARTI000044539699",
+          "LEGIARTI000039644960",
+          "LEGIARTI000054703482",
+          "LEGIARTI000043025856",
+          "LEGIARTI000053572443",
+          "LEGIARTI000038005568",
+          "LEGIARTI000050924189"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.3333333333333333
+      },
+      {
+        "id": "test-code-L-22",
+        "latency_ms": 315.3205141425133,
+        "top10": [
+          "LEGIARTI000043890553",
+          "LEGIARTI000053976794",
+          "LEGIARTI000046563093",
+          "KALIARTI000027661897",
+          "LEGIARTI000043908383",
+          "LEGIARTI000043891119",
+          "LEGIARTI000045676650",
+          "LEGIARTI000033769083",
+          "LEGIARTI000054527125",
+          "LEGIARTI000043891306"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-23",
+        "latency_ms": 296.6776969842613,
+        "top10": [
+          "LEGIARTI000035653151",
+          "LEGIARTI000006901814",
+          "LEGIARTI000049905524",
+          "LEGIARTI000018525302",
+          "LEGIARTI000046194076",
+          "LEGIARTI000036761849",
+          "KALIARTI000028465388",
+          "LEGIARTI000031060460",
+          "LEGIARTI000035643899",
+          "LEGIARTI000035653106"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-24",
+        "latency_ms": 597.7078466676176,
+        "top10": [
+          "LEGIARTI000006904416",
+          "LEGIARTI000006904415",
+          "LEGIARTI000037386025",
+          "LEGIARTI000049854563",
+          "LEGIARTI000054336490",
+          "LEGIARTI000049781162",
+          "LEGIARTI000006904414",
+          "LEGIARTI000049781160",
+          "LEGIARTI000052016258",
+          "LEGIARTI000006904417"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-25",
+        "latency_ms": 885.3657059371471,
+        "top10": [
+          "LEGIARTI000027550383",
+          "LEGIARTI000038893018",
+          "LEGIARTI000048590534",
+          "LEGIARTI000034644045",
+          "LEGIARTI000018524816",
+          "LEGIARTI000029134371",
+          "LEGIARTI000053731270",
+          "LEGIARTI000048590547",
+          "LEGIARTI000045920175",
+          "LEGIARTI000052437203"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-L-26",
+        "latency_ms": 491.02466367185116,
+        "top10": [
+          "LEGIARTI000037386016",
+          "LEGIARTI000038951829",
+          "LEGIARTI000037386088",
+          "LEGIARTI000051395725",
+          "LEGIARTI000006904059",
+          "LEGIARTI000041824939",
+          "LEGIARTI000006904020",
+          "LEGIARTI000037386018",
+          "LEGIARTI000006904039",
+          "LEGIARTI000041771361"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-R-D-01",
+        "latency_ms": 662.6633768901229,
+        "top10": [
+          "LEGIARTI000018530925",
+          "LEGIARTI000045386457",
+          "LEGIARTI000018530867",
+          "LEGIARTI000025021363",
+          "LEGIARTI000018530948",
+          "LEGIARTI000036483569",
+          "LEGIARTI000018530919",
+          "LEGIARTI000036483735",
+          "LEGIARTI000018530917",
+          "LEGIARTI000018530921"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-R-D-02",
+        "latency_ms": 267.9169881157577,
+        "top10": [
+          "LEGIARTI000049153139",
+          "LEGIARTI000006903269",
+          "LEGIARTI000043128529",
+          "LEGIARTI000018524864",
+          "LEGIARTI000018524898",
+          "LEGIARTI000018529356",
+          "LEGIARTI000049153202",
+          "LEGIARTI000018529336",
+          "LEGIARTI000033024963",
+          "LEGIARTI000018528941"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-code-R-D-03",
+        "latency_ms": 588.3035422302783,
+        "top10": [
+          "LEGIARTI000053034855",
+          "LEGIARTI000050742293",
+          "LEGIARTI000035653166",
+          "LEGIARTI000050741558",
+          "LEGIARTI000050742313",
+          "LEGIARTI000051374362",
+          "LEGIARTI000050746021",
+          "LEGIARTI000050742322",
+          "LEGIARTI000043891901",
+          "LEGIARTI000019759975"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-R-D-04",
+        "latency_ms": 552.5234383530915,
+        "top10": [
+          "LEGIARTI000018526996",
+          "LEGIARTI000018527010",
+          "LEGIARTI000024113186",
+          "LEGIARTI000018527002",
+          "LEGIARTI000018526976",
+          "LEGIARTI000018526998",
+          "LEGIARTI000018526974",
+          "LEGIARTI000018526992",
+          "LEGIARTI000018526324",
+          "LEGIARTI000018527008"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-R-D-05",
+        "latency_ms": 375.3586830571294,
+        "top10": [
+          "LEGIARTI000036407573",
+          "LEGIARTI000047452231",
+          "LEGIARTI000035640669",
+          "LEGIARTI000053976794",
+          "LEGIARTI000036409881",
+          "LEGIARTI000047962405",
+          "LEGIARTI000051382809",
+          "LEGIARTI000033769063",
+          "LEGIARTI000049123774",
+          "LEGIARTI000047452226"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-code-R-D-06",
+        "latency_ms": 473.0324177071452,
+        "top10": [
+          "LEGIARTI000018525986",
+          "LEGIARTI000038032423",
+          "LEGIARTI000049127323",
+          "LEGIARTI000031976517",
+          "LEGIARTI000033664281",
+          "LEGIARTI000031976523",
+          "LEGIARTI000033730547",
+          "LEGIARTI000034369208",
+          "LEGIARTI000031976511",
+          "LEGIARTI000031976479"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-01",
+        "latency_ms": 381.9321389310062,
+        "top10": [
+          "KALIARTI000005851569",
+          "KALIARTI000024464259",
+          "KALIARTI000005851691",
+          "KALIARTI000047006908",
+          "KALIARTI000044253024",
+          "KALIARTI000005851696",
+          "KALIARTI000005851575",
+          "KALIARTI000047348460",
+          "KALIARTI000047513815",
+          "KALIARTI000044159283"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-syntec-02",
+        "latency_ms": 493.7435551546514,
+        "top10": [
+          "KALIARTI000047348420",
+          "KALIARTI000049764140",
+          "KALIARTI000029264470",
+          "KALIARTI000046435282",
+          "KALIARTI000044253134",
+          "KALIARTI000047348462",
+          "KALIARTI000047513923",
+          "KALIARTI000049764138",
+          "KALIARTI000029330160",
+          "KALIARTI000029330146"
+        ],
+        "recall@1": 0.25,
+        "recall@5": 0.75,
+        "recall@10": 0.75,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-03",
+        "latency_ms": 347.0819368958473,
+        "top10": [
+          "KALIARTI000047441163",
+          "KALIARTI000022017898",
+          "KALIARTI000047007015",
+          "KALIARTI000019732082",
+          "KALIARTI000020137454",
+          "KALIARTI000026123282",
+          "KALIARTI000018659221",
+          "KALIARTI000023561415",
+          "KALIARTI000041549552",
+          "KALIARTI000047513813"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "mrr@10": 0.0
+      },
+      {
+        "id": "test-syntec-04",
+        "latency_ms": 242.47661279514432,
+        "top10": [
+          "KALIARTI000048974826",
+          "KALIARTI000048974824",
+          "KALIARTI000048974833",
+          "KALIARTI000048974831",
+          "KALIARTI000048974822",
+          "KALIARTI000048974828",
+          "KALIARTI000051694839",
+          "KALIARTI000053497375",
+          "KALIARTI000047006923",
+          "KALIARTI000051694827"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-05",
+        "latency_ms": 442.52493185922503,
+        "top10": [
+          "KALIARTI000047513853",
+          "KALIARTI000053769476",
+          "KALIARTI000028465405",
+          "KALIARTI000047006962",
+          "KALIARTI000047513829",
+          "KALIARTI000018659221",
+          "KALIARTI000029264470",
+          "KALIARTI000053434111",
+          "KALIARTI000029330158",
+          "KALIARTI000005851648"
+        ],
+        "recall@1": 0.5,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-06",
+        "latency_ms": 299.51452231034636,
+        "top10": [
+          "KALIARTI000043104158",
+          "KALIARTI000042258121",
+          "KALIARTI000043104137",
+          "KALIARTI000043104151",
+          "KALIARTI000043104134",
+          "KALIARTI000047007015",
+          "KALIARTI000043104144",
+          "KALIARTI000043104148",
+          "KALIARTI000043104155",
+          "KALIARTI000047007033"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-07",
+        "latency_ms": 460.59967763721943,
+        "top10": [
+          "KALIARTI000005851310",
+          "KALIARTI000047652051",
+          "KALIARTI000005851306",
+          "KALIARTI000005851303",
+          "KALIARTI000005851316",
+          "KALIARTI000044253116",
+          "KALIARTI000005851305",
+          "KALIARTI000005851304",
+          "KALIARTI000047006882",
+          "KALIARTI000005851354"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.5,
+        "recall@10": 1.0,
+        "mrr@10": 0.5
+      },
+      {
+        "id": "test-syntec-08",
+        "latency_ms": 276.4907809905708,
+        "top10": [
+          "KALIARTI000053434090",
+          "KALIARTI000005851316",
+          "KALIARTI000047348387",
+          "KALIARTI000049764132",
+          "KALIARTI000053434120",
+          "KALIARTI000047348411",
+          "KALIARTI000018659221",
+          "KALIARTI000053769476",
+          "KALIARTI000029264470",
+          "KALIARTI000053434111"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 0.5,
+        "recall@10": 1.0,
+        "mrr@10": 0.25
+      },
+      {
+        "id": "test-syntec-09",
+        "latency_ms": 372.1912130713463,
+        "top10": [
+          "KALIARTI000055028196",
+          "KALIARTI000054091944",
+          "KALIARTI000055028199",
+          "KALIARTI000055028195",
+          "KALIARTI000055028197",
+          "KALIARTI000055028178",
+          "KALIARTI000055028205",
+          "KALIARTI000054225667",
+          "KALIARTI000055133869",
+          "KALIARTI000055028198"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-10",
+        "latency_ms": 503.9101536385715,
+        "top10": [
+          "KALIARTI000005851354",
+          "KALIARTI000005851345",
+          "KALIARTI000047006882",
+          "KALIARTI000005851310",
+          "KALIARTI000047652051",
+          "KALIARTI000047513885",
+          "KALIARTI000047651982",
+          "KALIARTI000047652015",
+          "KALIARTI000047652023",
+          "KALIARTI000005851352"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-11",
+        "latency_ms": 991.7811867780983,
+        "top10": [
+          "KALIARTI000030579163",
+          "KALIARTI000030582668",
+          "KALIARTI000020137454",
+          "KALIARTI000027931650",
+          "KALIARTI000031635970",
+          "KALIARTI000044253154",
+          "KALIARTI000031260466",
+          "KALIARTI000031260486",
+          "KALIARTI000019732093",
+          "KALIARTI000046052535"
+        ],
+        "recall@1": 0.5,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-12",
+        "latency_ms": 1225.363208912313,
+        "top10": [
+          "KALIARTI000027931650",
+          "KALIARTI000027931645",
+          "KALIARTI000027931640",
+          "KALIARTI000027931642",
+          "KALIARTI000031587484",
+          "KALIARTI000026912447",
+          "KALIARTI000031964526",
+          "KALIARTI000027931644",
+          "KALIARTI000054225667",
+          "KALIARTI000026804529"
+        ],
+        "recall@1": 1.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 1.0
+      },
+      {
+        "id": "test-syntec-13",
+        "latency_ms": 923.6771059222519,
+        "top10": [
+          "KALIARTI000023561418",
+          "KALIARTI000053502239",
+          "KALIARTI000051694835",
+          "KALIARTI000025805097",
+          "KALIARTI000031964526",
+          "KALIARTI000039748322",
+          "KALIARTI000052038181",
+          "KALIARTI000053497366",
+          "KALIARTI000051694827",
+          "KALIARTI000052038167"
+        ],
+        "recall@1": 0.0,
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr@10": 0.5
+      }
+    ]
+  }
+}
