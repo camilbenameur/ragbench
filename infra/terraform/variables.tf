@@ -37,9 +37,3 @@ variable "queue_max_receive_count" {
   type        = number
   default     = 3
 }
-
-variable "request_log_ttl_days" {
-  description = "Days after which a request-log item expires (DynamoDB TTL)."
-  type        = number
-  default     = 7
-}

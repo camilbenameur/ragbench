@@ -2,6 +2,8 @@ import copy
 import json
 from pathlib import Path
 
+import pytest
+
 from ragbench import answer_eval as ae
 
 RECORDED = Path(__file__).parent.parent / "evals" / "recorded" / "dev-stub.jsonl"
@@ -108,3 +110,17 @@ def test_records_round_trip(tmp_path):
     p = tmp_path / "r" / "x.jsonl"
     ae.write_records(records, p)
     assert ae.read_records(p) == records
+
+
+def test_replay_at_a_lower_threshold_than_recorded_is_refused_not_silently_scored():
+    rec = {
+        "id": "q1",
+        "answerable": True,
+        "expected_ids": ["A"],
+        "evidence_score": 0.80,
+        "passages": [{"article_id": "A", "text": "x"}],
+        "raw_output": None,
+    }
+    assert ae.score_record(rec, 0.87)["status"] == "refused_no_evidence"
+    with pytest.raises(ValueError, match="record again"):
+        ae.score_record(rec, 0.70)

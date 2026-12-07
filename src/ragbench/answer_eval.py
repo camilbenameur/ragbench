@@ -54,8 +54,14 @@ def run_live(
 
 def score_record(rec: dict, min_evidence: float) -> dict:
     ev = rec["evidence_score"]
-    if not rec["passages"] or ev is None or ev < min_evidence or rec["raw_output"] is None:
+    if not rec["passages"] or ev is None or ev < min_evidence:
         status, parsed, problems = "refused_no_evidence", None, []
+    elif rec["raw_output"] is None:
+        # the recording gate refused (no model call) at a higher threshold than the one asked now
+        raise ValueError(
+            f"{rec['id']}: no model output was recorded (the gate refused it when recording, "
+            f"evidence {ev:.3f}); a threshold of {min_evidence} cannot be replayed, record again"
+        )
     else:
         status, parsed, problems = decide(rec["raw_output"], rec["passages"])
     cited = [c["article_id"] for c in parsed.citations] if status == "answered" and parsed else []

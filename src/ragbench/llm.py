@@ -18,10 +18,12 @@ import re
 from dataclasses import dataclass
 from typing import Protocol
 
+GUARD_CHARS_PER_TOKEN = 3
 
-def estimate_tokens(text: str) -> int:
+
+def estimate_tokens(text: str, chars_per_token: float = 4) -> int:
     """Rough token count (characters / 4, rounded up). Used for budgets and the stub only."""
-    return math.ceil(len(text) / 4)
+    return math.ceil(len(text) / chars_per_token)
 
 
 @dataclass
@@ -67,7 +69,8 @@ class CostGuard:
     """Refuses a call when the worst case of that call would take the total past `max_usd`.
 
     Worst case = estimated prompt tokens at the input price + `max_tokens` at the output price.
-    The estimate is chars/4, so it can be off; `spent` is updated with the provider's real usage.
+    The prompt estimate is deliberately pessimistic (`GUARD_CHARS_PER_TOKEN`, French text and legal
+    vocabulary tokenise worse than 4 chars/token); `spent` is updated with the provider's real usage.
     """
 
     def __init__(self, max_usd: float, pricing: Pricing):
@@ -99,7 +102,11 @@ class GuardedLLM:
         self.last_cost = 0.0
 
     def complete(self, system: str, user: str, max_tokens: int) -> LLMResult:
-        self.guard.check(estimate_tokens(system) + estimate_tokens(user), max_tokens)
+        self.guard.check(
+            estimate_tokens(system, GUARD_CHARS_PER_TOKEN)
+            + estimate_tokens(user, GUARD_CHARS_PER_TOKEN),
+            max_tokens,
+        )
         res = self.inner.complete(system, user, max_tokens)
         self.last_cost = self.guard.add(res.usage)
         return res
@@ -136,23 +143,30 @@ class StubLLM:
 
 
 class ProviderLLM:
-    """The provider's official SDK. Never built by tests; the key comes from the environment."""
+    """The provider's official SDK; the key comes from the environment. Tests inject a fake client, so
+    the response parsing is exercised but no request to the real service ever is."""
 
     def __init__(
-        self, model: str, api_key_env: str = "PROVIDER_API_KEY", api_key: str | None = None
+        self,
+        model: str,
+        api_key_env: str = "PROVIDER_API_KEY",
+        api_key: str | None = None,
+        client=None,
     ):
-        try:
-            import provider_sdk
-        except ImportError as e:  # pragma: no cover
-            raise RuntimeError("install the 'llm' extra: uv sync --extra llm") from e
-        key = api_key or os.environ.get(api_key_env)
-        if not key:
-            raise RuntimeError(f"{api_key_env} is not set in the environment")
-        self.client = provider_sdk.Client(api_key=key)
+        if client is None:
+            try:
+                import provider_sdk
+            except ImportError as e:  # pragma: no cover
+                raise RuntimeError("install the 'llm' extra: uv sync --extra llm") from e
+            key = api_key or os.environ.get(api_key_env)
+            if not key:
+                raise RuntimeError(f"{api_key_env} is not set in the environment")
+            client = provider_sdk.Client(api_key=key)
+        self.client = client
         self.model = model
         self.name = f"provider:{model}"
 
-    def complete(self, system: str, user: str, max_tokens: int) -> LLMResult:  # pragma: no cover
+    def complete(self, system: str, user: str, max_tokens: int) -> LLMResult:
         r = self.client.messages.create(
             model=self.model,
             max_tokens=max_tokens,

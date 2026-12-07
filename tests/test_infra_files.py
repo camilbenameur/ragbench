@@ -41,3 +41,42 @@ def test_iam_policy_has_no_wildcard_action_or_resource():
     assert '"*"' not in block and ':*"]' not in block.replace(
         "${aws_cloudwatch_log_group.app.arn}:*", ""
     )
+
+
+# boto3 call -> IAM action. Only the calls of the runtime paths (serve/ask/worker/eval upload).
+RUNTIME_CALLS = {
+    "head_object": "s3:GetObject",
+    "get_object": "s3:GetObject",
+    "put_object": "s3:PutObject",
+    "get_queue_url": "sqs:GetQueueUrl",
+    "send_message_batch": "sqs:SendMessage",
+    "receive_message": "sqs:ReceiveMessage",
+    "delete_message": "sqs:DeleteMessage",
+    "change_message_visibility": "sqs:ChangeMessageVisibility",
+    "put_item": "dynamodb:PutItem",
+    "get_item": "dynamodb:GetItem",
+    "get_secret_value": "secretsmanager:GetSecretValue",
+}
+OPERATOR_ONLY = {"head_bucket", "describe_table", "describe_secret", "get_queue_attributes"}
+
+
+def test_every_boto_call_in_the_code_is_allowed_by_the_runtime_policy_or_declared_operator_only():
+    code = (ROOT / "src" / "ragbench" / "aws.py").read_text()
+    called = set(re.findall(r"\b(?:s3|sqs|ddb|sm)\.(\w+)\(", code))
+    called -= {"get_paginator"}
+    unknown = called - RUNTIME_CALLS.keys() - OPERATOR_ONLY
+    assert not unknown, f"classify these boto calls as runtime or operator: {sorted(unknown)}"
+    main = (TF / "main.tf").read_text()
+    policy = main[main.index('data "aws_iam_policy_document" "app"') :]
+    policy = policy[: policy.index('resource "aws_iam_role" "app"')]
+    granted = set(re.findall(r'"([a-z0-9]+:[A-Za-z]+)"', policy))
+    missing = {RUNTIME_CALLS[c] for c in called & RUNTIME_CALLS.keys()} - granted
+    assert not missing, f"runtime calls not allowed by the policy: {sorted(missing)}"
+    # and nothing is granted that the code never calls
+    needed = {RUNTIME_CALLS[c] for c in called & RUNTIME_CALLS.keys()} | {
+        "s3:ListBucket",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents",
+        "sts:AssumeRole",
+    }
+    assert granted - needed == set(), f"granted but never used: {sorted(granted - needed)}"

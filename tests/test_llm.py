@@ -76,3 +76,58 @@ def test_wilson_interval():
     lo, hi = wilson_interval(10, 10)
     assert hi == 1.0 and 0.69 < lo < 0.75
     assert wilson_interval(0, 0)[0] != wilson_interval(0, 0)[0]  # nan
+
+
+class _Block:
+    def __init__(self, type_, text=""):
+        self.type, self.text = type_, text
+
+
+class _FakeMessages:
+    def __init__(self, reply):
+        self.reply, self.kwargs = reply, None
+
+    def create(self, **kwargs):
+        self.kwargs = kwargs
+        return self.reply
+
+
+class _FakeClient:
+    def __init__(self, reply):
+        self.messages = _FakeMessages(reply)
+
+
+def test_provider_client_sends_system_and_user_separately_and_reads_text_and_usage():
+    from types import SimpleNamespace
+
+    from ragbench.llm import ProviderLLM
+
+    reply = SimpleNamespace(
+        content=[_Block("thinking", "ignored"), _Block("text", '{"a": '), _Block("text", "1}")],
+        usage=SimpleNamespace(input_tokens=12, output_tokens=5),
+    )
+    client = _FakeClient(reply)
+    llm = ProviderLLM("some-model", client=client)
+    res = llm.complete("SYS", "USER", 99)
+    assert res.text == '{"a": 1}' and res.usage == Usage(12, 5) and res.model == "some-model"
+    assert client.messages.kwargs == {
+        "model": "some-model",
+        "max_tokens": 99,
+        "system": "SYS",
+        "messages": [{"role": "user", "content": "USER"}],
+    }
+    assert llm.name == "provider:some-model"
+
+
+def test_provider_without_a_key_in_the_environment_fails_before_any_request(monkeypatch):
+    from ragbench.llm import ProviderLLM
+
+    pytest.importorskip("provider_sdk")
+    monkeypatch.delenv("PROVIDER_API_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="not set"):
+        ProviderLLM("m")
+
+
+def test_guard_estimate_is_more_pessimistic_than_the_plain_estimate():
+    text = "x" * 300
+    assert estimate_tokens(text, 3) > estimate_tokens(text)

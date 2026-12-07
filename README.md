@@ -117,7 +117,7 @@ The Python code uses these resources for real (`src/ragbench/aws.py`, boto3), th
 | `aws enqueue-embed --shards N` / `aws worker` | one SQS task per embedding shard; a worker pulls the passages, embeds its shard, pushes it back to S3; a failing task is redelivered, then moved to the dead-letter queue |
 | `serve --log-to-dynamodb`, `ask --log-to-dynamodb` | the structured log is also written to DynamoDB (a failure there never fails a request) |
 | `--key-from-secrets-manager` | provider mode reads its key from Secrets Manager |
-| `aws check` | every Terraform resource exists, queue depths |
+| `aws check` | every Terraform resource exists, queue depths (operator command: needs `Describe*`/`GetQueueAttributes` rights the runtime role does not have) |
 
 The code refuses to run unless `AWS_ENDPOINT_URL` is a loopback address. Resource names are derived from the
 same prefix as the Terraform; a test checks that the two agree.
@@ -162,7 +162,8 @@ The CI job has not run on GitHub, and no Docker image was built or run anywhere.
 - No real AWS: Floci is a third-party emulator (MIT, young, no support). Terraform passing against it does not
   prove it would apply on AWS (quotas, eventual consistency, provider-version behaviour differ).
 - IAM is **not enforced** by the emulator, so the least-privilege policy is written but unverified: no
-  request was ever denied by it. There is no VPC, load balancer, NAT, ECS or RDS; PostgreSQL is outside the
+  request was ever denied by it. A test only checks that every runtime boto3 call of `aws.py` is granted
+  and nothing else is. There is no VPC, load balancer, NAT, ECS or RDS; PostgreSQL is outside the
   emulator, and the API is an ordinary process.
 - CloudWatch Logs: the log group is created but the code does not write to it.
 - The secret holds a placeholder; no real key has ever been stored or used.
@@ -196,6 +197,21 @@ not the embedding model's tokenizer; median passage 118, p99 394.
   loaded 8-core CPU machine with the model loaded in-process; it is not a benchmark.
 - Article numbers in a question ("L. 3121-27") are not handled specially: the one dev question that
   relies on one failed in every mode.
+- **Author bias.** The 60 questions are written by one person who has read the corpus and knows the
+  vocabulary of the articles: questions tend to echo article wording, which flatters lexical search, and
+  the choice of "hard" cases (paraphrase, article number, coefficient) is subjective. One author, no
+  second annotator, no agreement measure. Expected article ids are judged by the same person.
+- **Possible contamination.** MTEB-French contains a public Syntec retrieval set (100 questions over 90
+  articles of the same agreement, published in 2024). Embedding models trained after that date may have
+  seen it; whether the e5 model used here did is not verified. None of those questions are used here, but
+  the agreement's text itself is public and likely in many pre-training corpora, so a good vector score
+  is not proof of generalisation.
+- **Statistics.** Three pairwise comparisons on four metrics are reported with no multiple-comparison
+  correction; with 60 questions the intervals will be wide. The bootstrap resamples questions only (not
+  the choice of index parameters). p95 latency on a few dozen queries is a rough figure.
+- **Checker limits.** A quote of at least 10 characters that really appears in a retrieved passage is
+  accepted even if it is generic and does not support the claim; the checker also does not read what the
+  answer says about a cited article. Article numbers written in the answer must appear in retrieved text.
 - The token budget is an estimate; passages may differ slightly under a real tokenizer.
 - The parsing of classification tables was checked on the ETAM grid only, not by hand on every
   table of the agreement.
