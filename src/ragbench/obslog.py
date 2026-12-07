@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 import threading
 import time
 import uuid
@@ -63,9 +64,12 @@ class RequestLog:
 
 
 class StructuredLog:
-    def __init__(self, path: Path | None, log_text: bool = False):
+    def __init__(self, path: Path | None, log_text: bool = False, mirrors: list | None = None):
         self.path = Path(path) if path else None
         self.log_text = log_text
+        # Other places that receive the same record (e.g. a DynamoDB table). A mirror must have a
+        # `write(record)` method; one that raises is reported on stderr and never fails a request.
+        self.mirrors = list(mirrors or [])
         self._lock = threading.Lock()
         if self.path:
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -74,8 +78,12 @@ class StructuredLog:
         return RequestLog(self, route)
 
     def write(self, record: dict) -> None:
-        if not self.path:
-            return
-        line = json.dumps(record, ensure_ascii=False)
-        with self._lock, self.path.open("a") as f:
-            f.write(line + "\n")
+        if self.path:
+            line = json.dumps(record, ensure_ascii=False)
+            with self._lock, self.path.open("a") as f:
+                f.write(line + "\n")
+        for mirror in self.mirrors:
+            try:
+                mirror.write(record)
+            except Exception as e:
+                print(f"log mirror failed: {type(e).__name__}: {e}", file=sys.stderr)

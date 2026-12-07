@@ -138,12 +138,14 @@ class StubLLM:
 class ProviderLLM:
     """The provider's official SDK. Never built by tests; the key comes from the environment."""
 
-    def __init__(self, model: str, api_key_env: str = "PROVIDER_API_KEY"):
+    def __init__(
+        self, model: str, api_key_env: str = "PROVIDER_API_KEY", api_key: str | None = None
+    ):
         try:
             import provider_sdk
         except ImportError as e:  # pragma: no cover
             raise RuntimeError("install the 'llm' extra: uv sync --extra llm") from e
-        key = os.environ.get(api_key_env)
+        key = api_key or os.environ.get(api_key_env)
         if not key:
             raise RuntimeError(f"{api_key_env} is not set in the environment")
         self.client = provider_sdk.Client(api_key=key)

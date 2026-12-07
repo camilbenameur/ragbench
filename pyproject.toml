@@ -27,10 +27,14 @@ api = [
 llm = [
     "provider_sdk>=2.17.0",
 ]
+aws = [
+    "boto3>=1.44.19",
+]
 
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",
+    "moto[dynamodb,logs,s3,secretsmanager,sqs]>=5.2.7",
     "pytest>=8",
     "pyyaml>=6.0.4",
     "ruff>=0.8",
