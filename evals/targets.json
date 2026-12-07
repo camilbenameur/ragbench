@@ -1,0 +1,501 @@
+{
+ "seed": 20261207,
+ "pool_filter": "250 <= len(text) <= 3500",
+ "targets": [
+  {
+   "slot": "code-L-01",
+   "stratum": "code-L",
+   "style": "paraphrase",
+   "candidates": [
+    "LEGIARTI000006904606",
+    "LEGIARTI000054335463",
+    "LEGIARTI000006902907",
+    "LEGIARTI000047293352"
+   ]
+  },
+  {
+   "slot": "code-L-02",
+   "stratum": "code-L",
+   "style": "scenario",
+   "candidates": [
+    "LEGIARTI000006904053",
+    "LEGIARTI000006904011",
+    "LEGIARTI000043701830",
+    "LEGIARTI000033003420"
+   ]
+  },
+  {
+   "slot": "code-L-03",
+   "stratum": "code-L",
+   "style": "paraphrase",
+   "candidates": [
+    "LEGIARTI000032044940",
+    "LEGIARTI000031059776",
+    "LEGIARTI000006902399",
+    "LEGIARTI000006901205"
+   ]
+  },
+  {
+   "slot": "code-L-04",
+   "stratum": "code-L",
+   "style": "scenario",
+   "candidates": [
+    "LEGIARTI000006902379",
+    "LEGIARTI000038951729",
+    "LEGIARTI000038610174",
+    "LEGIARTI000032376227"
+   ]
+  },
+  {
+   "slot": "code-L-05",
+   "stratum": "code-L",
+   "style": "citation",
+   "candidates": [
+    "LEGIARTI000043405429",
+    "LEGIARTI000006904376",
+    "LEGIARTI000036761956",
+    "LEGIARTI000036761946"
+   ]
+  },
+  {
+   "slot": "code-L-06",
+   "stratum": "code-L",
+   "style": "paraphrase",
+   "candidates": [
+    "LEGIARTI000042683521",
+    "LEGIARTI000022926971",
+    "LEGIARTI000006900935",
+    "LEGIARTI000043975219"
+   ]
+  },
+  {
+   "slot": "code-L-07",
+   "stratum": "code-L",
+   "style": "scenario",
+   "candidates": [
+    "LEGIARTI000019017587",
+    "LEGIARTI000033812428",
+    "LEGIARTI000035627906",
+    "LEGIARTI000006903556"
+   ]
+  },
+  {
+   "slot": "code-L-08",
+   "stratum": "code-L",
+   "style": "paraphrase",
+   "candidates": [
+    "LEGIARTI000019870524",
+    "LEGIARTI000019121839",
+    "LEGIARTI000024500809",
+    "LEGIARTI000033022371"
+   ]
+  },
+  {
+   "slot": "code-L-09",
+   "stratum": "code-L",
+   "style": "scenario",
+   "candidates": [
+    "LEGIARTI000038613180",
+    "LEGIARTI000043405431",
+    "LEGIARTI000038952017",
+    "LEGIARTI000035652691"
+   ]
+  },
+  {
+   "slot": "code-L-10",
+   "stratum": "code-L",
+   "style": "citation",
+   "candidates": [
+    "LEGIARTI000043890060",
+    "LEGIARTI000035653039",
+    "LEGIARTI000028689595",
+    "LEGIARTI000033370951"
+   ]
+  },
+  {
+   "slot": "code-L-11",
+   "stratum": "code-L",
+   "style": "paraphrase",
+   "candidates": [
+    "LEGIARTI000006903651",
+    "LEGIARTI000042803438",
+    "LEGIARTI000048590028",
+    "LEGIARTI000029336639"
+   ]
+  },
+  {
+   "slot": "code-L-12",
+   "stratum": "code-L",
+   "style": "scenario",
+   "candidates": [
+    "LEGIARTI000039785085",
+    "LEGIARTI000031013460",
+    "LEGIARTI000043890106",
+    "LEGIARTI000026549775"
+   ]
+  },
+  {
+   "slot": "code-L-13",
+   "stratum": "code-L",
+   "style": "paraphrase",
+   "candidates": [
+    "LEGIARTI000043893843",
+    "LEGIARTI000006901780",
+    "LEGIARTI000043893881",
+    "LEGIARTI000042674215"
+   ]
+  },
+  {
+   "slot": "code-L-14",
+   "stratum": "code-L",
+   "style": "scenario",
+   "candidates": [
+    "LEGIARTI000006902793",
+    "LEGIARTI000054703418",
+    "LEGIARTI000039784485",
+    "LEGIARTI000006903115"
+   ]
+  },
+  {
+   "slot": "code-L-15",
+   "stratum": "code-L",
+   "style": "citation",
+   "candidates": [
+    "LEGIARTI000037388213",
+    "LEGIARTI000006904776",
+    "LEGIARTI000006902897",
+    "LEGIARTI000006901240"
+   ]
+  },
+  {
+   "slot": "code-L-16",
+   "stratum": "code-L",
+   "style": "paraphrase",
+   "candidates": [
+    "LEGIARTI000022265871",
+    "LEGIARTI000033020878",
+    "LEGIARTI000006903422",
+    "LEGIARTI000043975191"
+   ]
+  },
+  {
+   "slot": "code-L-17",
+   "stratum": "code-L",
+   "style": "scenario",
+   "candidates": [
+    "LEGIARTI000036262011",
+    "LEGIARTI000047453541",
+    "LEGIARTI000006900937",
+    "LEGIARTI000048600734"
+   ]
+  },
+  {
+   "slot": "code-L-18",
+   "stratum": "code-L",
+   "style": "paraphrase",
+   "candidates": [
+    "LEGIARTI000033022647",
+    "LEGIARTI000044605453",
+    "LEGIARTI000042913106",
+    "LEGIARTI000033024926"
+   ]
+  },
+  {
+   "slot": "code-L-19",
+   "stratum": "code-L",
+   "style": "scenario",
+   "candidates": [
+    "LEGIARTI000043893871",
+    "LEGIARTI000006902161",
+    "LEGIARTI000006904674",
+    "LEGIARTI000006902383"
+   ]
+  },
+  {
+   "slot": "code-L-20",
+   "stratum": "code-L",
+   "style": "citation",
+   "candidates": [
+    "LEGIARTI000052432446",
+    "LEGIARTI000036261844",
+    "LEGIARTI000047293361",
+    "LEGIARTI000043975196"
+   ]
+  },
+  {
+   "slot": "code-L-21",
+   "stratum": "code-L",
+   "style": "paraphrase",
+   "candidates": [
+    "LEGIARTI000054326916",
+    "LEGIARTI000035653297",
+    "LEGIARTI000043975279",
+    "LEGIARTI000043890022"
+   ]
+  },
+  {
+   "slot": "code-L-22",
+   "stratum": "code-L",
+   "style": "scenario",
+   "candidates": [
+    "LEGIARTI000043890553",
+    "LEGIARTI000018050432",
+    "LEGIARTI000006900801",
+    "LEGIARTI000032376269"
+   ]
+  },
+  {
+   "slot": "code-L-23",
+   "stratum": "code-L",
+   "style": "paraphrase",
+   "candidates": [
+    "LEGIARTI000035653151",
+    "LEGIARTI000032376319",
+    "LEGIARTI000033023290",
+    "LEGIARTI000041587523"
+   ]
+  },
+  {
+   "slot": "code-L-24",
+   "stratum": "code-L",
+   "style": "scenario",
+   "candidates": [
+    "LEGIARTI000006904416",
+    "LEGIARTI000006902599",
+    "LEGIARTI000006901809",
+    "LEGIARTI000037388979"
+   ]
+  },
+  {
+   "slot": "code-L-25",
+   "stratum": "code-L",
+   "style": "citation",
+   "candidates": [
+    "LEGIARTI000027550383",
+    "LEGIARTI000037994963",
+    "LEGIARTI000037385014",
+    "LEGIARTI000024694759"
+   ]
+  },
+  {
+   "slot": "code-L-26",
+   "stratum": "code-L",
+   "style": "paraphrase",
+   "candidates": [
+    "LEGIARTI000037386016",
+    "LEGIARTI000042442661",
+    "LEGIARTI000045524561",
+    "LEGIARTI000033005804"
+   ]
+  },
+  {
+   "slot": "code-R-D-01",
+   "stratum": "code-R-D",
+   "style": "paraphrase",
+   "candidates": [
+    "LEGIARTI000018530925",
+    "LEGIARTI000019424492",
+    "LEGIARTI000034524052",
+    "LEGIARTI000018530386"
+   ]
+  },
+  {
+   "slot": "code-R-D-02",
+   "stratum": "code-R-D",
+   "style": "scenario",
+   "candidates": [
+    "LEGIARTI000038322522",
+    "LEGIARTI000033510618",
+    "LEGIARTI000018534417",
+    "LEGIARTI000018534772"
+   ]
+  },
+  {
+   "slot": "code-R-D-03",
+   "stratum": "code-R-D",
+   "style": "citation",
+   "candidates": [
+    "LEGIARTI000053034855",
+    "LEGIARTI000037934354",
+    "LEGIARTI000018534006",
+    "LEGIARTI000044633044"
+   ]
+  },
+  {
+   "slot": "code-R-D-04",
+   "stratum": "code-R-D",
+   "style": "paraphrase",
+   "candidates": [
+    "LEGIARTI000018526996",
+    "LEGIARTI000043995185",
+    "LEGIARTI000051705151",
+    "LEGIARTI000020398095"
+   ]
+  },
+  {
+   "slot": "code-R-D-05",
+   "stratum": "code-R-D",
+   "style": "scenario",
+   "candidates": [
+    "LEGIARTI000036407573",
+    "LEGIARTI000049754296",
+    "LEGIARTI000049743381",
+    "LEGIARTI000018537778"
+   ]
+  },
+  {
+   "slot": "code-R-D-06",
+   "stratum": "code-R-D",
+   "style": "citation",
+   "candidates": [
+    "LEGIARTI000018525986",
+    "LEGIARTI000020997992",
+    "LEGIARTI000018537694",
+    "LEGIARTI000047960467"
+   ]
+  },
+  {
+   "slot": "syntec-01",
+   "stratum": "syntec",
+   "style": "paraphrase",
+   "candidates": [
+    "KALIARTI000005851571",
+    "KALIARTI000049764147",
+    "KALIARTI000047652031",
+    "KALIARTI000042085813"
+   ]
+  },
+  {
+   "slot": "syntec-02",
+   "stratum": "syntec",
+   "style": "scenario",
+   "candidates": [
+    "KALIARTI000019385047",
+    "KALIARTI000047348420",
+    "KALIARTI000022017897",
+    "KALIARTI000025423874"
+   ]
+  },
+  {
+   "slot": "syntec-03",
+   "stratum": "syntec",
+   "style": "paraphrase",
+   "candidates": [
+    "KALIARTI000047007018",
+    "KALIARTI000029264486",
+    "KALIARTI000047006858",
+    "KALIARTI000035330688"
+   ]
+  },
+  {
+   "slot": "syntec-04",
+   "stratum": "syntec",
+   "style": "citation",
+   "candidates": [
+    "KALIARTI000048974826",
+    "KALIARTI000047348350",
+    "KALIARTI000051664662",
+    "KALIARTI000041549525"
+   ]
+  },
+  {
+   "slot": "syntec-05",
+   "stratum": "syntec",
+   "style": "scenario",
+   "candidates": [
+    "KALIARTI000005851332",
+    "KALIARTI000047513853",
+    "KALIARTI000051694823",
+    "KALIARTI000041549554"
+   ]
+  },
+  {
+   "slot": "syntec-06",
+   "stratum": "syntec",
+   "style": "paraphrase",
+   "candidates": [
+    "KALIARTI000043104158",
+    "KALIARTI000053434084",
+    "KALIARTI000051664674",
+    "KALIARTI000053497369"
+   ]
+  },
+  {
+   "slot": "syntec-07",
+   "stratum": "syntec",
+   "style": "scenario",
+   "candidates": [
+    "KALIARTI000020137461",
+    "KALIARTI000047652051",
+    "KALIARTI000041549586",
+    "KALIARTI000044159335"
+   ]
+  },
+  {
+   "slot": "syntec-08",
+   "stratum": "syntec",
+   "style": "paraphrase",
+   "candidates": [
+    "KALIARTI000047348411",
+    "KALIARTI000049306385",
+    "KALIARTI000005851576",
+    "KALIARTI000051664673"
+   ]
+  },
+  {
+   "slot": "syntec-09",
+   "stratum": "syntec",
+   "style": "citation",
+   "candidates": [
+    "KALIARTI000055028196",
+    "KALIARTI000005851353",
+    "KALIARTI000032730120",
+    "KALIARTI000022017899"
+   ]
+  },
+  {
+   "slot": "syntec-10",
+   "stratum": "syntec",
+   "style": "scenario",
+   "candidates": [
+    "KALIARTI000005851354",
+    "KALIARTI000047513889",
+    "KALIARTI000019385004",
+    "KALIARTI000027757144"
+   ]
+  },
+  {
+   "slot": "syntec-11",
+   "stratum": "syntec",
+   "style": "paraphrase",
+   "candidates": [
+    "KALIARTI000049300400",
+    "KALIARTI000030579163",
+    "KALIARTI000047006960",
+    "KALIARTI000052301671"
+   ]
+  },
+  {
+   "slot": "syntec-12",
+   "stratum": "syntec",
+   "style": "scenario",
+   "candidates": [
+    "KALIARTI000047006899",
+    "KALIARTI000027931650",
+    "KALIARTI000044253128",
+    "KALIARTI000042258108"
+   ]
+  },
+  {
+   "slot": "syntec-13",
+   "stratum": "syntec",
+   "style": "paraphrase",
+   "candidates": [
+    "KALIARTI000051694835",
+    "KALIARTI000046033581",
+    "KALIARTI000049620649",
+    "KALIARTI000051664668"
+   ]
+  }
+ ]
+}

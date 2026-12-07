@@ -6,7 +6,8 @@ One JSON object per line:
     question      the question, in French
     expected_ids  article ids (LEGIARTI... / KALIARTI...) that answer it; empty iff not answerable
     answerable    false when the corpus has no answer (the system must abstain)
-    author        who wrote it: "human" for the real set, "draft-dev" for the dev set
+    author        who wrote it: "human"; "llm-drafted" (drafted by an LLM from a sampled target article, then
+                  reviewed by a second LLM pass against the article text); "draft-dev" for the dev set
     split         "dev" (development, never reported) or "test" (the reported set)
     notes         free text (kind of question, why these articles)
 """
@@ -17,7 +18,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-AUTHORS = ("human", "draft-dev")
+AUTHORS = ("human", "llm-drafted", "draft-dev")
 SPLITS = ("dev", "test")
 
 
