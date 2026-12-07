@@ -1,0 +1,10 @@
+{"type":"convention collective","data":{"num":1486,"id":"KALICONT000005635173","title":"CCN Syntec"},
+ "children":[
+  {"type":"section","data":{"title":"Textes Attachés","id":"K1","etat":"VIGUEUR_ETEN"},"children":[
+   {"type":"section","data":{"title":"Grille de classification du collège ETAM","id":"K2","etat":"VIGUEUR_ETEN"},"children":[
+    {"type":"article","data":{"id":"KALIARTI000005851696","cid":"KALIARTI000005851696","etat":"VIGUEUR_ETEN","content":"<p></p><table><tbody><tr><td><p> </td><td>&nbsp;</td><td></td><td></td><td colspan=\"2\"><p>ASSIMILES CADRES</p></td></tr><tr><td><p>Position</p></td><td><p>2.3</p></td><td><p>3.1</p></td><td><p>3.2</p></td><td><p>3.3</p></td><td><p>4.1</p></td></tr><tr><td><p>Coefficient</p></td><td><p>355</p></td><td><p>400</p></td><td><p>450</p></td><td><p>500</p></td><td><p>600</p></td></tr><tr><td><p>Secretaire confirmee</p></td><td><p>X</p></td><td><p>X</p></td><td></td><td></td><td></td></tr><tr><td><p>Technicien</p></td><td></td><td><p>X</p></td><td><p>X</p></td><td></td><td></td></tr></tbody></table><p></p>"}},
+    {"type":"article","data":{"id":"KALIARTI000000000010","cid":"KALIARTI000000000010","num":"2.2","etat":"VIGUEUR","content":"<p>Premier alinea.</p><p>Second&nbsp;alinea<br/>apres saut.</p>"}},
+    {"type":"article","data":{"id":"KALIARTI000000000011","cid":"KALIARTI000000000011","num":"3","etat":"ABROGE","content":"<p>Abroge.</p>"}}
+   ]}
+  ]}
+ ]}
