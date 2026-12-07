@@ -1,0 +1,81 @@
+"""HTTP API: /healthz, /search, /ask.
+
+One database connection and one embedding model are shared by all requests and used under a
+lock, so requests are served one at a time. That is enough for a demo and keeps the code simple;
+it is not a throughput design.
+"""
+
+from __future__ import annotations
+
+import threading
+
+from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from .answer import AskConfig, ask, hit_to_passage
+from .llm import LLM, BudgetExceeded
+from .obslog import StructuredLog
+from .retrieve import MODES, Retriever
+
+
+class AskRequest(BaseModel):
+    question: str = Field(min_length=5, max_length=1000)
+
+
+def create_app(
+    retriever: Retriever,
+    llm: LLM,
+    cfg: AskConfig | None = None,
+    sink: StructuredLog | None = None,
+) -> FastAPI:
+    cfg = cfg or AskConfig()
+    lock = threading.Lock()
+    app = FastAPI(title="ragbench", version="0.0.1")
+
+    @app.get("/healthz")
+    def healthz():
+        try:
+            with lock:
+                (n,) = retriever.conn.execute("SELECT count(*) FROM passages").fetchone()
+        except Exception as e:
+            raise HTTPException(
+                status_code=503, detail=f"database unavailable: {type(e).__name__}"
+            ) from e
+        if n == 0:
+            raise HTTPException(status_code=503, detail="index is empty: run `ragbench index`")
+        return {"status": "ok", "passages": n, "llm": llm.name}
+
+    @app.get("/search")
+    def search(
+        q: str = Query(min_length=2, max_length=1000),
+        mode: str = Query("hybrid"),
+        limit: int = Query(10, ge=1, le=50),
+    ):
+        if mode not in MODES:
+            raise HTTPException(status_code=422, detail=f"mode must be one of {list(MODES)}")
+        log = sink.request("search") if sink else None
+        with lock:
+            if log:
+                with log.step("retrieve", mode=mode):
+                    hits = retriever.search(q, mode, limit=limit)
+                log.set(mode=mode, n_hits=len(hits))
+                log.close()
+            else:
+                hits = retriever.search(q, mode, limit=limit)
+        return {
+            "mode": mode,
+            "results": [
+                {**hit_to_passage(h), "passage_id": h.passage_id, "score": h.score} for h in hits
+            ],
+        }
+
+    @app.post("/ask")
+    def ask_route(body: AskRequest):
+        try:
+            with lock:
+                a = ask(body.question, retriever, llm, cfg, sink)
+        except BudgetExceeded as e:
+            raise HTTPException(status_code=429, detail=str(e)) from e
+        return a.to_json()
+
+    return app

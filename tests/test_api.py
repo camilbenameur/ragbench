@@ -1,0 +1,75 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from ragbench.answer import AskConfig
+from ragbench.api import create_app
+from ragbench.embed import HashEmbedder
+from ragbench.llm import StubLLM
+from ragbench.obslog import StructuredLog
+from ragbench.retrieve import Retriever
+
+
+@pytest.fixture
+def client(indexed_conn, tmp_path):
+    r = Retriever(indexed_conn, HashEmbedder())
+    app = create_app(
+        r, StubLLM(), AskConfig(min_evidence=-1.0), StructuredLog(tmp_path / "l.jsonl")
+    )
+    return TestClient(app)
+
+
+def test_healthz(client):
+    body = client.get("/healthz").json()
+    assert body["status"] == "ok" and body["passages"] == 5 and body["llm"] == "stub"
+
+
+def test_search_modes(client):
+    for mode in ("lexical", "vector", "hybrid"):
+        r = client.get("/search", params={"q": "durée légale du travail", "mode": mode, "limit": 3})
+        assert r.status_code == 200
+        res = r.json()["results"]
+        assert 1 <= len(res) <= 3 and {"article_id", "text", "score"} <= res[0].keys()
+    top = client.get("/search", params={"q": "durée légale du travail", "mode": "lexical"}).json()
+    assert top["results"][0]["article_id"] == "A1"
+
+
+def test_search_validation(client):
+    assert client.get("/search", params={"q": "x"}).status_code == 422
+    assert client.get("/search", params={"q": "heures", "mode": "nope"}).status_code == 422
+    assert client.get("/search", params={"q": "heures", "limit": 500}).status_code == 422
+
+
+def test_ask_returns_a_checked_citation(client):
+    r = client.post("/ask", json={"question": "durée légale du travail effectif"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "answered" and body["citations"]
+    ids = {p["article_id"] for p in body["passages"]}
+    assert all(c["article_id"] in ids for c in body["citations"])
+    assert body["request_id"]
+
+
+def test_ask_validation(client):
+    assert client.post("/ask", json={"question": "ab"}).status_code == 422
+    assert client.post("/ask", json={}).status_code == 422
+    assert client.post("/ask", json={"question": "x" * 2000}).status_code == 422
+
+
+def test_ask_gate_refusal_over_http(indexed_conn):
+    app = create_app(
+        Retriever(indexed_conn, HashEmbedder()), StubLLM(), AskConfig(min_evidence=2.0)
+    )
+    body = TestClient(app).post("/ask", json={"question": "durée légale du travail"}).json()
+    assert body["status"] == "refused_no_evidence" and body["answer"] is None
+
+
+def test_healthz_reports_database_failure():
+    class DeadConn:
+        def execute(self, *a):
+            raise RuntimeError("down")
+
+    class R:
+        conn = DeadConn()
+
+    app = create_app(R(), StubLLM())
+    assert TestClient(app).get("/healthz").status_code == 503
