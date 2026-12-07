@@ -3,14 +3,21 @@
 Question answering with citations over the French Labour Code (Code du travail) and the Syntec
 collective agreement (IDCC 1486), where the **retrieval is measured**: lexical vs vector vs hybrid.
 
-**Status: prototype.** Step 1 of 9 is done (corpus fetch, parsing, chunking). There is no retrieval,
-no generation and no evaluation result yet; the results table below is intentionally empty.
+**Status: prototype.** Steps 1 and 2 are done: corpus, parsing, embeddings, three retrieval modes, evaluation
+harness. There is no generation yet and **no publishable result**: the only measurement so far is on a
+10-question dev set written by the tooling author, which has no statistical value (see below). The real
+60-question set is to be written by hand.
 
 | Retrieval mode | recall@5 | MRR | latency p50 / p95 |
 |---|---|---|---|
-| lexical | pending | pending | pending |
-| vector | pending | pending | pending |
-| hybrid (RRF) | pending | pending | pending |
+| lexical | pending (real set) | pending | pending |
+| vector | pending (real set) | pending | pending |
+| hybrid (RRF) | pending (real set) | pending | pending |
+
+Smoke run on the dev set (8 answerable questions, written by the tooling author, **not publishable**,
+`evals/results/*-dev.md`): recall@5 was 0.750 (lexical), 0.875 (vector) and 0.875 (hybrid). The paired
+bootstrap intervals all contain 0 except where both modes were identical: the data cannot rank the modes.
+The one question quoting an article number ("L. 3121-27") was missed by all three modes.
 
 ## What exists today
 
@@ -27,11 +34,27 @@ no generation and no evaluation result yet; the results table below is intention
   - one passage per article; long articles are cut near 400 tokens on paragraph boundaries,
     with one paragraph of overlap and the introductory sentence repeated before list items.
 
+- `ragbench embed`: multilingual-e5-small on CPU (`query: ` / `passage: ` prefixes), sharded
+  (`--shard i/n`, then `--merge n`), cached in `data/embeddings` and tied to the hash of `passages.jsonl`.
+- `ragbench index`: loads passages and vectors into PostgreSQL + pgvector (`vector(384)`, generated
+  `tsvector` with the `french` configuration, HNSW and GIN indexes). `DATABASE_URL` selects a normal
+  Postgres; without it an embedded Postgres (`pgserver`) is started in `data/pgdata`.
+- Retrieval modes: `lexical` (`ts_rank`, any query word may match), `vector` (cosine), `hybrid`
+  (reciprocal rank fusion of the two, `--rrf-k`, default 60). Passages are collapsed to articles for scoring.
+- `ragbench questions search | show | add | check`: tools to write the question set quickly
+  (`--file` goes before the subcommand). Format and validation in `evals/README.md`.
+- `ragbench eval`: recall@1/5/10, MRR@10, latency p50/p95, paired bootstrap between modes, dated JSON
+  and Markdown reports in `evals/results/`; any report that includes dev questions is stamped NOT PUBLISHABLE.
+
 ```
-uv sync
+uv sync --extra embed
 uv run ragbench fetch      # ~35 MB download, verified
 uv run ragbench parse
-uv run pytest              # unit tests run on small fixtures, no corpus needed
+uv run ragbench embed --shard 1/4 --threads 2   # ... for 1..4, about 20 min each on 2 cores
+uv run ragbench embed --merge 4
+uv run ragbench index
+uv run ragbench eval --questions evals/dev.jsonl --tag dev
+uv run pytest              # small fixtures, embedded Postgres, no corpus or model needed
 ```
 
 ## Corpus numbers (measured with the pinned lock, 2026-12-07)
@@ -47,7 +70,11 @@ not the embedding model's tokenizer; median passage 118, p99 394.
 
 ## What this does not show
 
-- Nothing about retrieval quality yet: no question set, no metrics.
+- Nothing publishable about retrieval quality yet: the dev set has 8 answerable questions, written by the
+  tooling author, so the figures above carry no statistical weight. Latency was measured on a shared,
+  loaded 8-core CPU machine with the model loaded in-process; it is not a benchmark.
+- Article numbers in a question ("L. 3121-27") are not handled specially: the one dev question that
+  relies on one failed in every mode.
 - The token budget is an estimate; passages may differ slightly under a real tokenizer.
 - The parsing of classification tables was checked on the ETAM grid only, not by hand on every
   table of the agreement.

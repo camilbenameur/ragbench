@@ -90,7 +90,7 @@ def cmd_embed(args) -> int:
     embedder = embed_mod.E5Embedder(threads=args.threads)
     t0 = time.perf_counter()
     out = embed_mod.embed_shard(_passages_path(args), _cache_dir(args), i, n, embedder)
-    print(f"shard {i}/{n} -> {out} in {time.perf_counter() - t0:.0f}s")
+    print(f"shard {i + 1}/{n} -> {out} in {time.perf_counter() - t0:.0f}s")
     return 0
 
 
