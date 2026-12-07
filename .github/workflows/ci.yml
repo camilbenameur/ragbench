@@ -20,6 +20,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
       - run: uv sync --extra api --extra aws
       - run: uv run ruff check .
       - run: uv run ruff format --check .
@@ -34,6 +36,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
       - run: scripts/install-tools.sh all
       - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: scripts/floci.sh up
