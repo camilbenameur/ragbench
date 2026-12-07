@@ -114,7 +114,7 @@ def build_report(
         "bootstrap": {"resamples": n_boot, "seed": seed, "paired": True},
         "publishable": not draft,
         "not_publishable_reason": (
-            f"{len(draft)} question(s) are dev/draft-dev (tool-written, tiny sample): "
+            f"{len(draft)} question(s) are dev/draft-dev (tiny sample): "
             "figures have no statistical value and must not be quoted"
             if draft
             else None

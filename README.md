@@ -36,7 +36,7 @@ uv run ragbench answer --contexts contexts.jsonl --out answers.jsonl \
   --extra-body '{"chat_template_kwargs": {"reasoning_effort": "low"}}'
 ```
 
-`answer` applies the evidence gate and the citation check, then prints how many questions were answered with valid citations, abstained, or failed the check. The key is read from `OPENAI_API_KEY` (change it with `--api-key-env`; local servers need none). Prices default to 0; non-zero prices require `--max-usd`, a hard cap enforced before each call. `ragbench ask` and `ragbench serve` take the same options.
+`answer` applies the evidence gate and the citation check, then prints how many questions were answered with valid citations, abstained, or failed the check. The key is read from `OPENAI_API_KEY` (change it with `--api-key-env`; local servers need none). Prices default to 0; non-zero prices require `--accept-paid-calls` and `--max-usd`, a hard cap enforced before each call. `ragbench ask` and `ragbench serve` take the same options.
 
 ## Evaluation
 

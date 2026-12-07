@@ -30,10 +30,8 @@ from .llm import LLM, Pricing, Usage
 from .obslog import RequestLog, StructuredLog, question_fingerprint
 from .retrieve import DEFAULT_RRF_K, Hit, Retriever, lexical, rrf, vector
 
-# Best cosine similarity below which the system abstains. Uncalibrated: on the 10-question dev
-# set (measured 2026-12-07 with multilingual-e5-small) the 8 answerable questions had a best
-# cosine of 0.886 to 0.908 and the 2 unanswerable ones 0.820 and 0.853. Two negatives are far
-# too few to calibrate anything: tune this on the dev split, freeze it, then run the test set once.
+# Best cosine below which the system abstains. Uncalibrated: read off the 10 dev questions
+# (answerable 0.886-0.908, unanswerable 0.820 and 0.853).
 DEFAULT_MIN_EVIDENCE = 0.87
 DEFAULT_PASSAGES = 5
 DEFAULT_MAX_TOKENS = 700

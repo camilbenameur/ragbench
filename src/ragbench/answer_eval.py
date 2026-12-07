@@ -121,7 +121,7 @@ def build_report(records: list[dict], min_evidence: float, meta: dict) -> dict:
     stub = llms == ["stub"]
     reasons = []
     if drafts:
-        reasons.append(f"{len(drafts)} question(s) are dev/draft-dev, a tiny tool-written sample")
+        reasons.append(f"{len(drafts)} question(s) are dev/draft-dev, a tiny sample")
     if stub:
         reasons.append("the LLM is the offline stub: this tests the code, not a model")
     return {
