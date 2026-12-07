@@ -49,7 +49,8 @@ packages = ["src/ragbench"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-q -m 'not integration'"
+markers = ["integration: needs a local AWS emulator with the Terraform applied (see README)"]
 
 [tool.ruff]
 line-length = 100

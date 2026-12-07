@@ -20,10 +20,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv sync --extra api
+      - run: uv sync --extra api --extra aws
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
       # Re-scores recorded answers of the offline stub LLM: this exercises the gate, the citation
       # checker and the metric code. It says nothing about the quality of any model.
       - run: uv run ragbench answer-eval --recorded evals/recorded/dev-stub.jsonl --out "$RUNNER_TEMP/answers" --tag ci
+  # Terraform applied to a local AWS emulator (Floci), then the integration tests. Nothing here
+  # talks to a real AWS account: the endpoint is loopback and the credentials are fake.
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: scripts/install-tools.sh all
+      - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: scripts/floci.sh up
+      - run: scripts/infra-test.sh
+      - run: uv sync --extra aws
+      - run: uv run pytest -m integration
+        env:
+          AWS_ENDPOINT_URL: http://127.0.0.1:4566
+      - run: scripts/infra-test.sh --destroy
+      - if: failure()
+        run: tail -n 100 "$HOME/.local/state/floci/floci.log"
