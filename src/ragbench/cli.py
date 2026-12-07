@@ -234,6 +234,93 @@ def cmd_eval(args) -> int:
     return 0
 
 
+def _make_llm(args):
+    """`--llm stub` (default, offline) or `--llm provider` (paid calls, capped by --max-usd)."""
+    from .llm import CostGuard, GuardedLLM, Pricing, ProviderLLM, StubLLM
+
+    if args.llm == "stub":
+        return StubLLM(), Pricing(0.0, 0.0)
+    missing = [
+        n
+        for n, v in [
+            ("--model", args.model),
+            ("--max-usd", args.max_usd),
+            ("--price-in", args.price_in),
+            ("--price-out", args.price_out),
+        ]
+        if v is None
+    ]
+    if missing or not args.accept_paid_calls:
+        raise SystemExit(
+            "provider mode makes paid calls; it needs --accept-paid-calls and "
+            f"{', '.join(missing) or 'all of --model --max-usd --price-in --price-out'}"
+            " (prices in USD per million tokens, from the provider's price page)"
+        )
+    pricing = Pricing(args.price_in, args.price_out)
+    return GuardedLLM(ProviderLLM(args.model), CostGuard(args.max_usd, pricing)), pricing
+
+
+def _ask_config(args, pricing):
+    from .answer import AskConfig
+
+    return AskConfig(n_passages=args.passages, min_evidence=args.min_evidence, pricing=pricing)
+
+
+def _sink(args):
+    from .obslog import StructuredLog
+
+    return StructuredLog(args.log, log_text=args.log_text) if args.log else None
+
+
+def cmd_ask(args) -> int:
+    from .answer import ask
+
+    llm, pricing = _make_llm(args)
+    r = _retriever(args)
+    a = ask(" ".join(args.words), r, llm, _ask_config(args, pricing), _sink(args))
+    print(json.dumps(a.to_json(), indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_answer_eval(args) -> int:
+    from . import answer_eval as ae
+
+    if args.recorded:
+        records = ae.read_records(args.recorded)
+        meta = {"source": f"recorded: {args.recorded}"}
+    else:
+        ids = {json.loads(line)["article_id"] for line in _passages_path(args).open()}
+        qs = qmod.load(args.questions, ids)
+        if args.split:
+            qs = [q for q in qs if q.split == args.split]
+        if not qs:
+            print("no question to evaluate", file=sys.stderr)
+            return 1
+        llm, pricing = _make_llm(args)
+        r = _retriever(args)
+        records = ae.run_live(qs, r, llm, _ask_config(args, pricing), _sink(args))
+        meta = {"source": f"live: {args.questions}"}
+        if args.record:
+            ae.write_records(records, args.record)
+            print(f"wrote {args.record}")
+    report = ae.build_report(records, args.min_evidence, meta)
+    j, m = ae.write_report(report, args.out, args.tag)
+    print(ae.render_markdown(report))
+    print(f"wrote {j} and {m}")
+    return 0
+
+
+def cmd_serve(args) -> int:
+    import uvicorn
+
+    from .api import create_app
+
+    llm, pricing = _make_llm(args)
+    app = create_app(_retriever(args), llm, _ask_config(args, pricing), _sink(args))
+    uvicorn.run(app, host=args.host, port=args.port)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="ragbench")
     p.add_argument("--data", type=Path, default=DEFAULT_DATA)
@@ -291,6 +378,40 @@ def main(argv: list[str] | None = None) -> int:
     ev_.add_argument("--bootstrap", type=int, default=10000)
     retrieval_opts(ev_)
     ev_.set_defaults(func=cmd_eval)
+
+    def generation_opts(sp):
+        retrieval_opts(sp)
+        sp.add_argument("--llm", choices=["stub", "provider"], default="stub")
+        sp.add_argument("--model", help="provider mode: model name")
+        sp.add_argument("--max-usd", type=float, help="provider mode: hard spending cap")
+        sp.add_argument("--price-in", type=float, help="USD per million input tokens")
+        sp.add_argument("--price-out", type=float, help="USD per million output tokens")
+        sp.add_argument("--accept-paid-calls", action="store_true")
+        sp.add_argument("--passages", type=int, default=5)
+        sp.add_argument("--min-evidence", type=float, default=0.87)
+        sp.add_argument("--log", type=Path, help="structured log (JSONL), one line per request")
+        sp.add_argument("--log-text", action="store_true", help="also log the question text")
+
+    ak = sub.add_parser("ask", help="answer one question with checked citations")
+    ak.add_argument("words", nargs="+")
+    generation_opts(ak)
+    ak.set_defaults(func=cmd_ask)
+    ae_ = sub.add_parser("answer-eval", help="citation validity and abstention on a question file")
+    ae_.add_argument("--questions", type=Path, default=DEFAULT_QUESTIONS)
+    ae_.add_argument("--split", choices=list(qmod.SPLITS))
+    ae_.add_argument(
+        "--recorded", type=Path, help="re-score recorded answers, no retrieval, no LLM"
+    )
+    ae_.add_argument("--record", type=Path, help="write the records of a live run here")
+    ae_.add_argument("--out", type=Path, default=DEFAULT_RESULTS)
+    ae_.add_argument("--tag", default="")
+    generation_opts(ae_)
+    ae_.set_defaults(func=cmd_answer_eval)
+    sv = sub.add_parser("serve", help="run the HTTP API")
+    sv.add_argument("--host", default="127.0.0.1")
+    sv.add_argument("--port", type=int, default=8000)
+    generation_opts(sv)
+    sv.set_defaults(func=cmd_serve)
     args = p.parse_args(argv)
     return args.func(args)
 
