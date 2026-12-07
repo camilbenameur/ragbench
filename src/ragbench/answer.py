@@ -9,7 +9,8 @@ Flow of `ask`:
    - each cited article id must be one of the retrieved passages' article ids;
    - each quote must be present, after whitespace/case/apostrophe normalisation, in the text of
      the passages retrieved for that article;
-   - any article id written inside the answer text must also be a retrieved one;
+   - any article id or Labour Code number ("L. 3121-27") written inside the answer text must
+     also belong to a retrieved article;
    - an answer without any citation is rejected.
    An answer that fails the check is withheld (`citation_check_failed`), never shown.
 
@@ -57,7 +58,13 @@ Every claim must be supported by a citation whose quote is copied verbatim from 
 If the passages do not contain the answer, reply {"refusal": true, "answer": null, "citations": []}.
 Never cite an id that is not in the provided passages."""
 
-_ID_RE = re.compile(r"\b(?:LEGIARTI|KALIARTI)\d{12}\b")
+_ID_RE = re.compile(r"\b(?:LEGIARTI|KALIARTI)\d{12}\b", re.IGNORECASE)
+# Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "D. 1234-5-6").
+_NUM_RE = re.compile(r"\b([LRD])\.?\s?(\d{4}-\d+(?:-\d+)*)\b")
+
+
+def _num_key(letter: str, number: str) -> str:
+    return f"{letter.upper()}{number}"
 
 
 def neutralise(text: str, attribute: bool = False) -> str:
@@ -140,8 +147,21 @@ def verify_citations(parsed: Parsed, passages: list[dict]) -> list[str]:
             problems.append(f"quote for {aid} is shorter than {MIN_QUOTE_CHARS} characters")
         elif not any(quote in text for text in by_article[aid]):
             problems.append(f"quote for {aid} does not appear in its passage text")
-    for inline in sorted(set(_ID_RE.findall(parsed.answer or "")) - by_article.keys()):
+    if not (parsed.answer or "").strip():
+        problems.append("answer text is empty")
+    known = {i.upper() for i in by_article}
+    for inline in sorted({m.upper() for m in _ID_RE.findall(parsed.answer or "")} - known):
         problems.append(f"answer text mentions {inline}, which was not retrieved")
+    # A number is allowed if it is a retrieved article's own number or is written in a retrieved
+    # text (the Code is full of cross-references, and a faithful quote repeats them).
+    retrieved_nums = {
+        _num_key(*m.groups())
+        for p in passages
+        for m in _NUM_RE.finditer(f"{p.get('display_num') or ''} {p['text']}")
+    }
+    for m in _NUM_RE.finditer(parsed.answer or ""):
+        if _num_key(*m.groups()) not in retrieved_nums:
+            problems.append(f"answer text mentions article {m.group(0)}, which was not retrieved")
     return problems
 
 

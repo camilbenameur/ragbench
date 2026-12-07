@@ -222,3 +222,47 @@ def test_apostrophes_stay_readable_and_escaped_quotes_still_verify():
     assert "L'employeur" in user and "&amp; suffisantes" in user
     quote = "L'employeur prend les mesures nécessaires &amp; suffisantes"  # copied from the prompt
     assert verify_citations(cite(h.article_id, quote), [answer.hit_to_passage(h)]) == []
+
+
+def test_article_number_written_in_the_answer_must_belong_to_a_retrieved_article():
+    passages = [
+        {
+            "article_id": "LEGIARTI000000000001",
+            "display_num": "L. 3121-27",
+            "text": "La durée légale du travail effectif est fixée à trente-cinq heures.",
+        }
+    ]
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}]
+    ok = Parsed(False, "Voir l'article L. 3121-27 : 35 heures.", quote)
+    assert verify_citations(ok, passages) == []
+    forged = Parsed(False, "Voir L. 3121-27 et aussi L3121-99.", quote)
+    probs = verify_citations(forged, passages)
+    assert len(probs) == 1 and "L3121-99" in probs[0]
+
+
+def test_lowercase_article_id_in_the_answer_is_still_checked():
+    parsed = Parsed(
+        False,
+        "voir legiarti123456789012",
+        [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}],
+    )
+    assert any("LEGIARTI123456789012" in x for x in verify_citations(parsed, P))
+
+
+def test_empty_answer_text_is_rejected_even_with_a_valid_quote():
+    parsed = Parsed(
+        False, "  ", [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}]
+    )
+    assert verify_citations(parsed, P) == ["answer text is empty"]
+
+
+def test_cross_reference_written_in_a_retrieved_text_may_be_repeated():
+    passages = [
+        {
+            "article_id": "LEGIARTI000000000001",
+            "display_num": "L. 3121-27",
+            "text": "La durée mentionnée à l'article L. 3121-18 est de dix heures par jour.",
+        }
+    ]
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "dix heures par jour"}]
+    assert verify_citations(Parsed(False, "Voir L. 3121-18 : dix heures.", quote), passages) == []
