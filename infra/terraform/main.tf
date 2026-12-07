@@ -6,6 +6,8 @@ locals {
 
 resource "aws_s3_bucket" "corpus" {
   bucket = "${local.prefix}-corpus"
+  # the emulator holds throw-away data: let `terraform destroy` empty the bucket
+  force_destroy = true
 }
 
 resource "aws_s3_bucket_versioning" "corpus" {
@@ -16,7 +18,8 @@ resource "aws_s3_bucket_versioning" "corpus" {
 }
 
 resource "aws_s3_bucket" "reports" {
-  bucket = "${local.prefix}-reports"
+  bucket        = "${local.prefix}-reports"
+  force_destroy = true
 }
 
 resource "aws_s3_bucket_public_access_block" "corpus" {
