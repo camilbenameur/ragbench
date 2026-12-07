@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" role="img" aria-labelledby="t d">
+  <title id="t">ragbench architecture</title>
+  <desc id="d">Ingestion: pinned npm tarballs are fetched and checked by sha512, parsed into passages and embedded with multilingual-e5-small. The passages go into PostgreSQL with a pgvector HNSW index and a tsvector GIN index. Retrieval runs lexical, vector or hybrid reciprocal rank fusion. The answer step calls an LLM, checks its citations by program and abstains on weak evidence, and a FastAPI service exposes it. An evaluation harness scores the retrieval modes and the answers. Terraform describes the AWS resources, tested against a local emulator.</desc>
+  <defs>
+    <style>
+      .bg{fill:#0b0f1a}
+      .panel{fill:#111729;stroke:#253050;stroke-width:1.5}
+      .card{fill:#161e35;stroke:#2c3a62;stroke-width:1.2}
+      .hot{fill:#1d1a12;stroke:#ffb547;stroke-width:1.5}
+      .h{font:700 15px -apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#e8ecf5;letter-spacing:.02em}
+      .k{font:700 12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#ffb547;letter-spacing:.14em}
+      .s{font:400 13px -apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#a3adc6}
+      .m{font:600 13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#e8ecf5}
+      .ms{font:400 12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#8a94ad}
+      .wire{stroke:#ffb547;stroke-width:2;fill:none}
+      .wire2{stroke:#7aa2f7;stroke-width:1.6;fill:none;stroke-dasharray:5 5}
+    </style>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ffb547"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7aa2f7"/></marker>
+  </defs>
+
+  <rect class="bg" width="1200" height="720" rx="22"/>
+
+  <!-- ingest -->
+  <text class="k" x="40" y="58">INGEST</text>
+  <rect class="panel" x="40" y="72" width="340" height="400" rx="14"/>
+  <rect class="card" x="60" y="92" width="300" height="100" rx="12"/>
+  <text class="m" x="80" y="120">fetch</text>
+  <text class="s" x="80" y="144">Two pinned npm tarballs,</text>
+  <text class="s" x="80" y="164">sha512 checked, lock file.</text>
+  <rect class="card" x="60" y="222" width="300" height="100" rx="12"/>
+  <text class="m" x="80" y="250">parse</text>
+  <text class="s" x="80" y="274">In-force articles, tables as</text>
+  <text class="s" x="80" y="294">lines, passages of ~400 tokens.</text>
+  <rect class="hot" x="60" y="352" width="300" height="100" rx="12"/>
+  <text class="m" x="80" y="380">embed</text>
+  <text class="s" x="80" y="404">multilingual-e5-small on CPU,</text>
+  <text class="s" x="80" y="424">sharded, cached on disk.</text>
+  <path class="wire" d="M210 192 V222" marker-end="url(#a)"/>
+  <path class="wire" d="M210 322 V352" marker-end="url(#a)"/>
+
+  <!-- store -->
+  <text class="k" x="430" y="58">STORE</text>
+  <rect class="panel" x="430" y="72" width="340" height="400" rx="14"/>
+  <rect class="hot" x="450" y="92" width="300" height="360" rx="12"/>
+  <text class="h" x="470" y="124">PostgreSQL</text>
+  <text class="ms" x="470" y="146">table passages</text>
+  <rect class="card" x="470" y="172" width="260" height="110" rx="10"/>
+  <text class="m" x="490" y="200">vector(384)</text>
+  <text class="s" x="490" y="224">pgvector, HNSW index,</text>
+  <text class="s" x="490" y="244">cosine distance</text>
+  <rect class="card" x="470" y="302" width="260" height="110" rx="10"/>
+  <text class="m" x="490" y="330">tsvector</text>
+  <text class="s" x="490" y="354">generated column,</text>
+  <text class="s" x="490" y="374">'french' configuration, GIN</text>
+  <path class="wire" d="M360 402 H450" marker-end="url(#a)"/>
+
+  <!-- serve -->
+  <text class="k" x="820" y="58">SERVE</text>
+  <rect class="panel" x="820" y="72" width="340" height="400" rx="14"/>
+  <rect class="card" x="840" y="92" width="300" height="100" rx="12"/>
+  <text class="m" x="860" y="120">retrieve</text>
+  <text class="s" x="860" y="144">lexical | vector | hybrid</text>
+  <text class="s" x="860" y="164">(reciprocal rank fusion)</text>
+  <rect class="hot" x="840" y="222" width="300" height="100" rx="12"/>
+  <text class="m" x="860" y="250">answer</text>
+  <text class="s" x="860" y="274">LLM, citations checked by</text>
+  <text class="s" x="860" y="294">program, abstains if weak.</text>
+  <rect class="card" x="840" y="352" width="300" height="100" rx="12"/>
+  <text class="m" x="860" y="380">FastAPI</text>
+  <text class="s" x="860" y="404">/healthz  /search  /ask</text>
+  <text class="s" x="860" y="424">plus the ragbench CLI.</text>
+  <path class="wire" d="M750 142 H840" marker-end="url(#a)"/>
+  <path class="wire" d="M990 192 V222" marker-end="url(#a)"/>
+  <path class="wire" d="M990 322 V352" marker-end="url(#a)"/>
+
+  <!-- eval and infra -->
+  <text class="k" x="430" y="506">EVALUATE</text>
+  <rect class="panel" x="430" y="520" width="730" height="150" rx="14"/>
+  <text class="h" x="454" y="552">Eval harness</text>
+  <text class="s" x="454" y="580">Retrieval: recall@1/5/10, MRR@10, latency, paired bootstrap between modes.</text>
+  <text class="s" x="454" y="602">Answers: citation validity, correct refusal, false refusal.</text>
+  <text class="ms" x="454" y="640">dated JSON + Markdown reports in evals/results</text>
+  <path class="wire2" d="M600 520 V472" marker-end="url(#b)"/>
+  <path class="wire2" d="M990 520 V472" marker-end="url(#b)"/>
+
+  <text class="k" x="40" y="506">INFRASTRUCTURE</text>
+  <rect class="panel" x="40" y="520" width="340" height="150" rx="14"/>
+  <text class="h" x="64" y="552">Terraform, 15 AWS resources</text>
+  <text class="s" x="64" y="578">S3 x2, SQS + DLQ, DynamoDB,</text>
+  <text class="s" x="64" y="598">Secrets Manager, IAM, CloudWatch.</text>
+  <text class="ms" x="64" y="640">tested on a local emulator</text>
+  <path class="wire2" d="M210 520 V472" marker-end="url(#b)"/>
+</svg>

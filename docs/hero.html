@@ -1,0 +1,61 @@
+<!doctype html>
+<!-- Source of docs/hero.png. Render (1280x640 at 2x):
+     google-chrome --headless=new --hide-scrollbars --force-device-scale-factor=2 --virtual-time-budget=8000 \
+       --user-data-dir=$(mktemp -d) --window-size=1280,640 --screenshot=docs/hero.png file://$PWD/docs/hero.html -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ragbench hero</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{--ink:#0b0f1a;--ink2:#111729;--line:#253050;--text:#e8ecf5;--muted:#8a94ad;--amber:#ffb547;--moon:#7aa2f7;--ok:#7ee0a5}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:1280px;height:640px;background:var(--ink)}
+  body{font-family:'Space Grotesk',system-ui,sans-serif;color:var(--text);position:relative;overflow:hidden}
+  .glow{position:absolute;width:820px;height:820px;right:-260px;top:-120px;border-radius:50%;
+    background:radial-gradient(closest-side,rgba(255,181,71,.13),rgba(255,181,71,0) 70%)}
+  .left{position:absolute;left:72px;top:64px;width:640px}
+  .kicker{font:600 17px 'JetBrains Mono',monospace;letter-spacing:.16em;color:var(--amber);text-transform:uppercase}
+  h1{margin-top:28px;font-weight:700;font-size:68px;line-height:1.02;letter-spacing:-.03em}
+  h1 .a{color:var(--amber)}
+  .sub{margin-top:26px;font:500 23px/1.4 'Space Grotesk';color:#a3adc6}
+  .sub b{color:var(--text)}
+  .chips{position:absolute;left:72px;bottom:60px;display:flex;gap:12px}
+  .chip{font:600 16px 'JetBrains Mono';border:1.5px solid var(--line);border-radius:999px;padding:10px 16px;background:#0e1424}
+  .chip i{font-style:normal;color:var(--amber)}
+  .term{position:absolute;right:64px;top:118px;width:470px;background:var(--ink2);border:1.5px solid var(--line);border-radius:18px;padding:22px 26px 14px}
+  .bar{display:flex;align-items:center;gap:9px;font:600 15px 'JetBrains Mono';color:var(--muted)}
+  .dot{width:10px;height:10px;border-radius:50%;background:#2c3a62}
+  .bar .t{margin-left:10px}.bar .c{margin-left:auto;color:var(--moon)}
+  .rows{margin-top:14px;font:400 18px/1 'JetBrains Mono'}
+  .row{display:grid;grid-template-columns:30px 100px 1fr;align-items:center;height:50px;border-top:1px solid #1d2742}
+  .row:first-child{border-top:none}
+  .k{color:var(--muted)}
+  .i{font-weight:700}.ok{color:var(--ok)}.am{color:var(--amber)}.mo{color:var(--moon)}
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<div class="left">
+  <div class="kicker">ragbench · French labour law</div>
+  <h1>Measured retrieval.<br><span class="a">Checked citations.</span></h1>
+  <p class="sub">Search over the <b>Code du travail</b> and the <b>Syntec</b> agreement, scored lexical vs vector vs hybrid.</p>
+</div>
+<div class="chips">
+  <span class="chip"><i>›</i> pgvector</span>
+  <span class="chip"><i>›</i> hybrid RRF</span>
+  <span class="chip"><i>›</i> cited answers</span>
+  <span class="chip"><i>›</i> Terraform / AWS</span>
+</div>
+<div class="term">
+  <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="t">retrieval modes</span></div>
+  <div class="rows">
+    <div class="row"><span class="i am">●</span><span class="k">lexical</span><span>tsvector · french</span></div>
+    <div class="row"><span class="i mo">●</span><span class="k">vector</span><span>e5-small · HNSW</span></div>
+    <div class="row"><span class="i ok">●</span><span class="k">hybrid</span><span>rank fusion, k = 60</span></div>
+    <div class="row"><span class="i ok">✓</span><span class="k">answer</span><span>quotes checked</span></div>
+    <div class="row"><span class="i am">↻</span><span class="k">abstain</span><span>weak evidence</span></div>
+  </div>
+</div>
+</body>
+</html>
