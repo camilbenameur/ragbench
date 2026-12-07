@@ -10,7 +10,7 @@ set -euo pipefail
 TERRAFORM_VERSION="${TERRAFORM_VERSION:-1.17.3}"
 FLOCI_VERSION="${FLOCI_VERSION:-2.6.0}"
 HASHICORP_FPR="C874011F0AB405110D02105534365D9472D7468F"
-BIN="${HOME}/.local/bin"
+BIN="${BIN_DIR:-${HOME}/.local/bin}"
 SHARE="${HOME}/.local/share/floci"
 
 case "$(uname -m)" in
@@ -46,7 +46,9 @@ install_terraform() {
     echo "gpg not found: only the sha256 is checked" >&2
   fi
   (cd "$work" && grep " ${zip}\$" "$sums" | sha256sum -c -)
-  unzip -o -q "$work/$zip" terraform -d "$work/tf"
+  # Python's zipfile instead of unzip, which minimal machines do not have
+  python3 -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extract("terraform", sys.argv[2])' \
+    "$work/$zip" "$work/tf"
   install -m 0755 "$work/tf/terraform" "$BIN/terraform"
   "$BIN/terraform" version | head -1
 }

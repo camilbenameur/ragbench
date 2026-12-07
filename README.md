@@ -98,6 +98,62 @@ Stub run on the dev set (10 questions, **not publishable**, `evals/results/*-ans
 answerable questions were answered with valid citations (the stub always quotes a retrieved passage, so this
 is expected), only 4 of 8 cited an expected article, and both unanswerable questions were refused by the gate.
 
+## Infrastructure
+
+**Terraform tested against a local AWS emulator (Floci); never applied to a real AWS account.**
+
+`infra/terraform` describes the cloud side of the project: two S3 buckets (corpus snapshots, evaluation
+reports), an SQS ingestion queue with a dead-letter queue, a DynamoDB table for the request log (with a TTL),
+a Secrets Manager secret for the LLM provider key (a placeholder value), an IAM role with a least-privilege
+policy, and a CloudWatch log group. The provider points every service at a configurable endpoint, uses fixed
+fake credentials, and the `endpoint` variable only accepts loopback URLs, so a plan cannot reach AWS.
+
+The Python code uses these resources for real (`src/ragbench/aws.py`, boto3), through `ragbench aws ...`:
+
+| Command | What it does |
+|---|---|
+| `aws push-snapshot` / `pull-snapshot` | upload the processed corpus under a prefix derived from its hash (a second push uploads nothing); download and check every hash |
+| `aws push-report`, `eval --upload-reports` | evaluation reports to the reports bucket |
+| `aws enqueue-embed --shards N` / `aws worker` | one SQS task per embedding shard; a worker pulls the passages, embeds its shard, pushes it back to S3; a failing task is redelivered, then moved to the dead-letter queue |
+| `serve --log-to-dynamodb`, `ask --log-to-dynamodb` | the structured log is also written to DynamoDB (a failure there never fails a request) |
+| `--key-from-secrets-manager` | provider mode reads its key from Secrets Manager |
+| `aws check` | every Terraform resource exists, queue depths |
+
+The code refuses to run unless `AWS_ENDPOINT_URL` is a loopback address. Resource names are derived from the
+same prefix as the Terraform; a test checks that the two agree.
+
+```
+scripts/install-tools.sh all     # Terraform + Floci, no sudo: sha256 checked, HashiCorp GPG key pinned, Floci Sigstore identity checked
+scripts/floci.sh up              # emulator on 127.0.0.1:4566, memory storage, EC2 service off
+scripts/infra-test.sh            # fmt, validate, plan, apply, second plan must be empty   (--destroy to tear down)
+AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration
+```
+
+Tests: `tests/test_aws.py` (moto, in process, part of the default run) and `tests/integration/` (against Floci
+after `terraform apply`, excluded by default). The CI job `infra` runs the same sequence on GitHub Actions
+(written, **not yet run there**).
+
+### Demo deployment on a small ARM server (`deploy/vm`)
+
+`deploy/vm/{provision,up,down,status}.sh` run the emulator, PostgreSQL with pgvector (PostgreSQL 18 from
+conda-forge, installed in user space, unix socket only) and the API in lexical-only mode as plain user
+processes: `nice 15`, first choice of the OOM killer, loopback only, nothing starts at boot, no root, no
+Docker. `sync.sh` copies the sources and the checksum-verified emulator binary. Terraform is applied from a
+development machine through an SSH tunnel to the emulator. What was measured there is in the table below.
+
+### What the infrastructure does not show
+
+- No real AWS: Floci is a third-party emulator (MIT, young, no support). Terraform passing against it does not
+  prove it would apply on AWS (quotas, eventual consistency, provider-version behaviour differ).
+- IAM is **not enforced** by the emulator, so the least-privilege policy is written but unverified: no
+  request was ever denied by it. There is no VPC, load balancer, NAT, ECS or RDS; PostgreSQL is outside the
+  emulator, and the API is an ordinary process.
+- CloudWatch Logs: the log group is created but the code does not write to it.
+- The secret holds a placeholder; no real key has ever been stored or used.
+- The queue is at-least-once; the embedding handler is idempotent for a deterministic embedder, and the
+  integration tests use the hash embedder, not the real model.
+- The VM deployment serves lexical search only (no embedding model there), is a demo, and is not monitored.
+
 ## Corpus numbers (measured with the pinned lock, 2026-12-07)
 
 | | Code du travail | Syntec | Total |
