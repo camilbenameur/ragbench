@@ -73,3 +73,14 @@ def test_healthz_reports_database_failure():
 
     app = create_app(R(), StubLLM())
     assert TestClient(app).get("/healthz").status_code == 503
+
+
+def test_lexical_only_deployment_serves_lexical_and_answers_503_otherwise(indexed_conn):
+    app = create_app(Retriever(indexed_conn, None), StubLLM(), AskConfig(min_evidence=-1.0))
+    c = TestClient(app)
+    ok = c.get("/search", params={"q": "durée légale du travail", "mode": "lexical"})
+    assert ok.status_code == 200 and ok.json()["results"][0]["article_id"] == "A1"
+    for mode in ("vector", "hybrid"):
+        r = c.get("/search", params={"q": "durée légale", "mode": mode})
+        assert r.status_code == 503 and "no embedding model" in r.json()["detail"]
+    assert c.post("/ask", json={"question": "Quelle est la durée légale ?"}).status_code == 503

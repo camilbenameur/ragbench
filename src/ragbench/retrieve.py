@@ -21,6 +21,10 @@ DEFAULT_CANDIDATES = 100  # passages taken from each ranker before fusion
 _SELECT = "passage_id, article_id, source, display_num, text, path"
 
 
+class NoEmbedder(RuntimeError):
+    """A vector or hybrid search was asked of a retriever built without an embedding model."""
+
+
 @dataclass
 class Hit:
     passage_id: str
@@ -98,7 +102,7 @@ class Retriever:
 
     def _qvec(self, query: str) -> np.ndarray:
         if self.embedder is None:
-            raise RuntimeError("this mode needs an embedder")
+            raise NoEmbedder("this mode needs an embedder")
         return self.embedder.embed_queries([query])[0]
 
     def search(self, query: str, mode: str, limit: int = 10) -> list[Hit]:

@@ -15,7 +15,9 @@ from pydantic import BaseModel, Field
 from .answer import AskConfig, ask, hit_to_passage
 from .llm import LLM, BudgetExceeded
 from .obslog import StructuredLog
-from .retrieve import MODES, Retriever
+from .retrieve import MODES, NoEmbedder, Retriever
+
+NO_EMBEDDER_MESSAGE = "this deployment has no embedding model: only mode=lexical is available"
 
 
 class AskRequest(BaseModel):
@@ -54,14 +56,17 @@ def create_app(
         if mode not in MODES:
             raise HTTPException(status_code=422, detail=f"mode must be one of {list(MODES)}")
         log = sink.request("search") if sink else None
-        with lock:
-            if log:
-                with log.step("retrieve", mode=mode):
+        try:
+            with lock:
+                if log:
+                    with log.step("retrieve", mode=mode):
+                        hits = retriever.search(q, mode, limit=limit)
+                    log.set(mode=mode, n_hits=len(hits))
+                    log.close()
+                else:
                     hits = retriever.search(q, mode, limit=limit)
-                log.set(mode=mode, n_hits=len(hits))
-                log.close()
-            else:
-                hits = retriever.search(q, mode, limit=limit)
+        except NoEmbedder as e:
+            raise HTTPException(status_code=503, detail=NO_EMBEDDER_MESSAGE) from e
         return {
             "mode": mode,
             "results": [
@@ -76,6 +81,8 @@ def create_app(
                 a = ask(body.question, retriever, llm, cfg, sink)
         except BudgetExceeded as e:
             raise HTTPException(status_code=429, detail=str(e)) from e
+        except NoEmbedder as e:
+            raise HTTPException(status_code=503, detail=NO_EMBEDDER_MESSAGE) from e
         return a.to_json()
 
     return app
