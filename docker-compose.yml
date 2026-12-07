@@ -1,0 +1,33 @@
+# Not run in the development environment (no Docker access there): unverified.
+# First time:  docker compose up -d db
+#              docker compose run --rm api ragbench index     (needs ./data/processed and ./data/embeddings)
+#              docker compose up -d api
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: ragbench
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://postgres:ragbench@db:5432/postgres
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./data:/app/data
+      - hf-cache:/hf
+    ports:
+      - "127.0.0.1:8000:8000"
+
+volumes:
+  pgdata:
+  hf-cache:

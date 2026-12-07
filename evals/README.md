@@ -10,3 +10,6 @@
 Format: one JSON object per line with `id`, `question`, `expected_ids` (article ids,
 `LEGIARTI...` or `KALIARTI...`; empty when `answerable` is false), `answerable`, `author`, `split`,
 `notes`. `ragbench questions check` validates a file against the corpus.
+
+- `recorded/dev-stub.jsonl`: retrieved passages and raw outputs of the stub LLM on the dev set, for
+  `ragbench answer-eval --recorded` (used by CI). Open-licence texts from the corpus; not a model result.

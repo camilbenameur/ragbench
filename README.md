@@ -3,8 +3,9 @@
 Question answering with citations over the French Labour Code (Code du travail) and the Syntec
 collective agreement (IDCC 1486), where the **retrieval is measured**: lexical vs vector vs hybrid.
 
-**Status: prototype.** Steps 1 and 2 are done: corpus, parsing, embeddings, three retrieval modes, evaluation
-harness. There is no generation yet and **no publishable result**: the only measurement so far is on a
+**Status: prototype.** Done: corpus, parsing, embeddings, three retrieval modes, evaluation harness,
+cited answers with a programmatic citation checker, abstention, an HTTP API, Docker files (unrun). The only LLM
+used so far is an offline stub, so **no publishable result**: the only measurement so far is on a
 10-question dev set written by the tooling author, which has no statistical value (see below). The real
 60-question set is to be written by hand.
 
@@ -45,6 +46,7 @@ The one question quoting an article number ("L. 3121-27") was missed by all thre
   (`--file` goes before the subcommand). Format and validation in `evals/README.md`.
 - `ragbench eval`: recall@1/5/10, MRR@10, latency p50/p95, paired bootstrap between modes, dated JSON
   and Markdown reports in `evals/results/`; any report that includes dev questions is stamped NOT PUBLISHABLE.
+- `ragbench ask`, `ragbench answer-eval`, `ragbench serve`: generation, see "Answers with citations" below.
 
 ```
 uv sync --extra embed
@@ -56,6 +58,45 @@ uv run ragbench index
 uv run ragbench eval --questions evals/dev.jsonl --tag dev
 uv run pytest              # small fixtures, embedded Postgres, no corpus or model needed
 ```
+
+## Answers with citations
+
+Flow (`src/ragbench/answer.py`): hybrid retrieval, then an **evidence gate**, then the LLM, then a
+**citation check** by program.
+
+- Gate: if the best cosine similarity of the vector side is under `--min-evidence` (default 0.87), the
+  system refuses without calling the LLM. 0.87 is **uncalibrated**: on the dev set the best cosine was
+  0.886 to 0.908 for the 8 answerable questions and 0.820 and 0.853 for the 2 unanswerable ones, so the
+  value sits between them by construction. Two negatives calibrate nothing; tune it on the dev split,
+  freeze it, then run the real set once.
+- Prompt: passages are escaped and given as quoted data; the system prompt says they are never
+  instructions. The model must answer in JSON with citations `{article_id, quote}`, or refuse.
+- Checker: each cited id must be one of the retrieved articles; each quote must appear (whitespace,
+  case and apostrophe normalised) in the text retrieved for that article; any article id written in the
+  answer text must be a retrieved one; an answer with no citation is rejected. A failing answer is
+  withheld (`citation_check_failed`). Statuses: `answered`, `refused_no_evidence`, `refused_by_model`,
+  `citation_check_failed`, `malformed_output`.
+- LLM interface (`llm.py`): `StubLLM` (offline, deterministic, quotes the first sentence of the first
+  passage) and `ProviderLLM` (the provider's official SDK, key read from the environment). Provider mode
+  needs `--accept-paid-calls --model --price-in --price-out --max-usd`; prices are never built in, and a
+  guard refuses any call whose worst case would pass the cap. **No paid campaign has been run.**
+- Structured log (`--log file.jsonl`): one JSON line per request with the steps (retrieve, gate, generate,
+  verify), latencies, tokens and estimated cost. It is a plain structured log, not distributed tracing.
+  The question text is not logged unless `--log-text` is given.
+- `ragbench answer-eval`: correct refusal on unanswerable questions, false refusal and citation validity on
+  answerable ones, Wilson 95% intervals. `--record f.jsonl` stores the retrieved passages and raw outputs;
+  `--recorded f.jsonl` re-scores them with no retrieval and no LLM. That replay is what CI runs
+  (`evals/recorded/dev-stub.jsonl`): it tests the gate, checker and metric code, **not a model**.
+- API: `ragbench serve` (127.0.0.1:8000): `GET /healthz`, `GET /search?q=&mode=&limit=`,
+  `POST /ask {"question": "..."}`. Requests are served one at a time (one connection, one model).
+- `docker-compose.yml` (pgvector + api) and `Dockerfile`: written but **never built or run**, Docker is not
+  available in the development environment. Their structure is checked by a test, nothing more.
+  The CI workflow is written but has not run on GitHub; its Postgres step was only imitated locally by
+  pointing `DATABASE_URL` at the embedded server.
+
+Stub run on the dev set (10 questions, **not publishable**, `evals/results/*-answers-dev-stub.md`): all 8
+answerable questions were answered with valid citations (the stub always quotes a retrieved passage, so this
+is expected), only 4 of 8 cited an expected article, and both unanswerable questions were refused by the gate.
 
 ## Corpus numbers (measured with the pinned lock, 2026-12-07)
 
@@ -69,6 +110,13 @@ several passages. Token counts use a character-based estimate (about 4 character
 not the embedding model's tokenizer; median passage 118, p99 394.
 
 ## What this does not show
+
+- No real LLM has been run. The stub's numbers measure the pipeline, not answer quality. How often a real
+  model refuses wrongly, cites wrongly or follows an injected instruction is unmeasured.
+- The citation checker checks provenance (ids and quotes come from the retrieved passages), not that a
+  quote supports the claim. A hostile passage that is itself retrieved can be quoted validly; the
+  injection tests cover forged markup and a model that cites something never retrieved, not model robustness.
+- The evidence threshold was read off the same 10 dev questions it separates.
 
 - Nothing publishable about retrieval quality yet: the dev set has 8 answerable questions, written by the
   tooling author, so the figures above carry no statistical weight. Latency was measured on a shared,

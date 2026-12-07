@@ -1,0 +1,31 @@
+"""The Docker files cannot be run in the development environment: check their structure only."""
+
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).parent.parent
+
+
+def test_compose_wires_the_api_to_a_pgvector_database():
+    c = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
+    assert c["services"]["db"]["image"].startswith("pgvector/pgvector:")
+    api = c["services"]["api"]
+    assert api["depends_on"]["db"]["condition"] == "service_healthy"
+    assert "@db:5432/" in api["environment"]["DATABASE_URL"]
+    assert api["ports"] == ["127.0.0.1:8000:8000"]  # not exposed beyond localhost
+
+
+def test_dockerfile_installs_locked_dependencies_and_serves():
+    text = (ROOT / "Dockerfile").read_text()
+    assert "uv sync --frozen" in text and 'CMD ["ragbench", "serve"' in text
+    assert "PROVIDER" not in text and "API_KEY" not in text  # no secret baked in the image
+
+
+def test_ci_has_a_pgvector_service_and_the_recorded_replay():
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
+    job = wf["jobs"]["test"]
+    assert job["services"]["postgres"]["image"].startswith("pgvector/pgvector:")
+    assert "DATABASE_URL" in job["env"]
+    runs = " ".join(s.get("run", "") for s in job["steps"])
+    assert "pytest" in runs and "--recorded" in runs and "ruff check" in runs
