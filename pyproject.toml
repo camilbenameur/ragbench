@@ -5,10 +5,21 @@ description = "Question answering with citations over French labour law, with me
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "numpy>=2.5.5",
+    "pgserver>=0.1.4",
+    "pgvector>=0.5.1",
+    "psycopg[binary]>=3.3.9",
+]
 
 [project.scripts]
 ragbench = "ragbench.cli:main"
+
+[project.optional-dependencies]
+embed = [
+    "torch>=2.15.0",
+    "transformers>=5.26.0",
+]
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8"]
@@ -32,3 +43,11 @@ src = ["src", "tests"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 ignore = ["E501"]  # the formatter wraps code; long test strings are fine
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }

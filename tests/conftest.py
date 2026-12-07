@@ -1,0 +1,67 @@
+import pytest
+
+from ragbench import db
+from ragbench.embed import HashEmbedder
+
+PASSAGES = [
+    (
+        "A1",
+        "L. 3121-27",
+        "La durée légale de travail effectif des salariés est fixée à trente-cinq heures par semaine civile.",
+    ),
+    (
+        "A2",
+        "L. 3141-3",
+        "Le salarié qui justifie avoir travaillé chez le même employeur pendant un temps équivalent à un minimum de dix jours de travail effectif a droit à un congé de deux jours et demi ouvrables par mois de travail.",
+    ),
+    (
+        "A3",
+        "L. 1234-1",
+        "Lorsque le licenciement n'est pas motivé par une faute grave, le salarié a droit à un préavis dont la durée dépend de son ancienneté.",
+    ),
+    (
+        "A4",
+        "Article 3",
+        "Les ingénieurs et cadres positionnés à la position 2.1 ont un coefficient de 120.",
+    ),
+    (
+        "A5",
+        "L. 4121-1",
+        "L'employeur prend les mesures nécessaires pour assurer la sécurité et protéger la santé physique et mentale des travailleurs.",
+    ),
+]
+
+
+def make_passages():
+    out = []
+    for aid, num, text in PASSAGES:
+        out.append(
+            {
+                "passage_id": f"{aid}#0", "article_id": aid, "cid": aid + "c",
+                "source": "syntec" if aid == "A4" else "code-du-travail",
+                "num": num.replace(" ", ""), "display_num": num,
+                "path": ["Livre", "Titre"], "text": text, "embed_text": f"{num} {text}",
+                "part": 0, "n_parts": 1, "url": "https://example.test/" + aid,
+            }
+        )  # fmt: skip
+    return out
+
+
+@pytest.fixture
+def passages():
+    return make_passages()
+
+
+@pytest.fixture(scope="session")
+def indexed_conn(tmp_path_factory):
+    pytest.importorskip("pgserver")
+    data = tmp_path_factory.mktemp("pg")
+    try:
+        conn = db.connect(data)
+    except Exception as e:  # embedded Postgres unavailable on this machine
+        pytest.skip(f"embedded postgres unavailable: {e}")
+    passages = make_passages()
+    emb = HashEmbedder().embed_passages([p["embed_text"] for p in passages])
+    db.build_index(conn, passages, emb)
+    yield conn
+    conn.close()

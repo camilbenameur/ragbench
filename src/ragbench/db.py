@@ -1,0 +1,95 @@
+"""PostgreSQL + pgvector: connection, schema and bulk load.
+
+`DATABASE_URL` selects a normal Postgres (with the `vector` extension available). Without it, an
+embedded Postgres from the `pgserver` package is started in `data/pgdata` (dev and tests).
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import numpy as np
+import psycopg
+from pgvector.psycopg import register_vector
+
+from .embed import DIM
+
+SCHEMA = f"""
+CREATE EXTENSION IF NOT EXISTS vector;
+DROP TABLE IF EXISTS passages;
+CREATE TABLE passages (
+    passage_id  text PRIMARY KEY,
+    article_id  text NOT NULL,
+    cid         text NOT NULL,
+    source      text NOT NULL,
+    num         text,
+    display_num text,
+    path        text[] NOT NULL,
+    text        text NOT NULL,
+    embed_text  text NOT NULL,
+    part        int  NOT NULL,
+    n_parts     int  NOT NULL,
+    url         text,
+    embedding   vector({DIM}) NOT NULL,
+    tsv         tsvector GENERATED ALWAYS AS (to_tsvector('french', embed_text)) STORED
+);
+"""
+
+INDEXES = """
+CREATE INDEX passages_embedding_hnsw ON passages
+    USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64);
+CREATE INDEX passages_tsv_gin ON passages USING gin (tsv);
+CREATE INDEX passages_article_idx ON passages (article_id);
+CREATE INDEX passages_display_num_idx ON passages (display_num);
+"""
+
+_server = None  # keeps the embedded server alive for the life of the process
+
+
+def database_url(data_dir: Path) -> str:
+    url = os.environ.get("DATABASE_URL")
+    if url:
+        return url
+    global _server
+    if _server is None:
+        import pgserver
+
+        _server = pgserver.get_server(Path(data_dir) / "pgdata", cleanup_mode=None)
+    return _server.get_uri()
+
+
+def connect(data_dir: Path) -> psycopg.Connection:
+    url = database_url(data_dir)
+    conn = psycopg.connect(url, autocommit=True)
+    conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+    register_vector(conn)
+    return conn
+
+
+COLUMNS = [
+    "passage_id",
+    "article_id",
+    "cid",
+    "source",
+    "num",
+    "display_num",
+    "path",
+    "text",
+    "embed_text",
+    "part",
+    "n_parts",
+    "url",
+]
+
+
+def build_index(conn: psycopg.Connection, passages: list[dict], embeddings: np.ndarray) -> None:
+    if len(passages) != len(embeddings):
+        raise ValueError(f"{len(passages)} passages but {len(embeddings)} embeddings")
+    conn.execute(SCHEMA)
+    cols = ", ".join([*COLUMNS, "embedding"])
+    with conn.cursor() as cur, cur.copy(f"COPY passages ({cols}) FROM STDIN") as cp:
+        for p, v in zip(passages, embeddings, strict=True):
+            cp.write_row([*(p[c] for c in COLUMNS), v])
+    conn.execute(INDEXES)
+    conn.execute("ANALYZE passages")
