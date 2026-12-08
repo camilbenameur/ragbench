@@ -87,8 +87,9 @@
   <text class="k" x="40" y="506">INFRASTRUCTURE</text>
   <rect class="panel" x="40" y="520" width="340" height="150" rx="14"/>
   <text class="h" x="64" y="552">Terraform, 15 AWS resources</text>
-  <text class="s" x="64" y="578">S3 x2, SQS + DLQ, DynamoDB,</text>
-  <text class="s" x="64" y="598">Secrets Manager, IAM, CloudWatch.</text>
-  <text class="ms" x="64" y="640">tested on a local emulator</text>
+  <text class="s" x="64" y="576">S3 x2, SQS + DLQ, DynamoDB, secret,</text>
+  <text class="s" x="64" y="595">IAM role + policy, log group (unused),</text>
+  <text class="s" x="64" y="614">plus their configuration (6 resources).</text>
+  <text class="ms" x="64" y="646">tested on a local emulator</text>
   <path class="wire2" d="M210 520 V472" marker-end="url(#b)"/>
 </svg>

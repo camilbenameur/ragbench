@@ -15,15 +15,15 @@
 
 Retrieval on the 60-question test set (45 answerable questions; article level; 95% bootstrap intervals):
 
-| Mode | recall@5 | recall@10 | MRR@10 |
-|---|---|---|---|
-| lexical | 0.55 [0.41, 0.70] | 0.65 [0.51, 0.78] | 0.44 [0.31, 0.57] |
-| vector | 0.79 [0.68, 0.90] | 0.85 [0.75, 0.94] | 0.68 [0.56, 0.79] |
-| hybrid | 0.77 [0.65, 0.88] | 0.86 [0.76, 0.96] | 0.69 [0.57, 0.81] |
+| Mode | recall@5 | recall@10 | MRR@10 | latency p50 / p95 (ms) |
+|---|---|---|---|---|
+| lexical | 0.55 [0.41, 0.70] | 0.65 [0.51, 0.78] | 0.44 [0.31, 0.57] | 126 / 598 |
+| vector | 0.79 [0.68, 0.90] | 0.85 [0.75, 0.94] | 0.68 [0.56, 0.79] | 331 / 902 |
+| hybrid | 0.77 [0.65, 0.88] | 0.86 [0.76, 0.96] | 0.69 [0.57, 0.81] | 493 / 1265 |
 
-Vector and hybrid beat lexical on every metric (paired intervals exclude 0); vector and hybrid cannot be told apart on 45 questions. Lexical search mostly misses paraphrases: it puts an expected article in the top 5 for 6 of the 19 paraphrased questions, against 14 for vector. Full report: [evals/results/2026-12-07-184014-test.md](evals/results/2026-12-07-184014-test.md).
+Vector and hybrid beat lexical on every metric (paired intervals exclude 0); vector and hybrid cannot be told apart on 45 questions. Lexical search mostly misses paraphrases: it puts an expected article in the top 5 for 6 of the 19 paraphrased questions, against 14 for vector. Hybrid costs about 50% more time than vector for no measurable gain on this set. The latencies are those of the published run: no query was warmed up (the first one took 18 s in lexical mode and 1.4 s in vector mode, and is counted) and the report does not name the machine; later reports do both. Lexical here means plain `ts_rank` over all query words OR-ed, with no BM25 or length normalisation, and RRF's `k` (60) and the candidate count (100) were not tuned, so "beats lexical" is a statement about that baseline. There is no reranker. Full report: [evals/results/2026-12-07-184014-test.md](evals/results/2026-12-07-184014-test.md).
 
-Answers from gpt-oss-20b (open weights, MXFP4, llama.cpp on a 4-core ARM CPU, reasoning effort low), on hybrid retrieval with the evidence gate at 0.87:
+Answers from gpt-oss-20b (open weights), served through an OpenAI-compatible endpoint, on hybrid retrieval. The evidence gate is set at 0.87: when the best cosine similarity between the question and the retrieved passages is below it, the question is refused without calling the model.
 
 | Measure | Result |
 |---|---|
@@ -33,7 +33,24 @@ Answers from gpt-oss-20b (open weights, MXFP4, llama.cpp on a 4-core ARM CPU, re
 | Answerable, withheld by the citation checker | 9 of 45 |
 | Unanswerable, correctly refused | 15 of 15 [0.80, 1.00] |
 
-The system never answered a question the corpus cannot answer, at the price of 17 answerable questions without an answer. Report: [evals/results/2026-12-07-202721-answers-test-gpt-oss-20b.md](evals/results/2026-12-07-202721-answers-test-gpt-oss-20b.md); the raw answers replay with `ragbench answer-eval --recorded evals/recorded/test-gpt-oss-20b.jsonl`.
+The system never answered a question the corpus cannot answer, at the price of 17 answerable questions without an answer. The run was made with llama.cpp, MXFP4 weights, a 4-core ARM CPU and reasoning effort low; those settings are not recorded in the committed files, which name only the model, so the figures can be replayed but a fresh run would not be identical. Runs recorded from now on store their generation settings with the answers. Report: [evals/results/2026-12-07-202721-answers-test-gpt-oss-20b.md](evals/results/2026-12-07-202721-answers-test-gpt-oss-20b.md); the raw answers replay with `ragbench answer-eval --recorded evals/recorded/test-gpt-oss-20b.jsonl`.
+
+### Example
+
+A real record of the run above (`test-code-L-07`, `evals/recorded/test-gpt-oss-20b.jsonl`): the five hybrid hits were L. 3243-3, D. 3323-16, 7.3 (Syntec), R. 2263-5 and 2 (Syntec), and the evidence score was 0.873.
+
+```
+Q: J'ai signé mon bulletin de paie sans rien dire pendant des mois, mais je m'aperçois qu'une
+   prime de la convention collective ne m'a jamais été versée. Mon accord tacite sur la fiche
+   de paie m'empêche-t-il de la réclamer ?
+A: Non, votre acceptation tacite du bulletin de paie ne vous empêche pas de réclamer la prime
+   prévue par la convention collective. Selon l'article L. 3243-3 du Code du travail, [...]
+   citation: LEGIARTI000019017587 (L. 3243-3) "L'acceptation sans protestation ni réserve d'un
+   bulletin de paie par le travailleur ne peut valoir de sa part renonciation au paiement de
+   tout ou partie du salaire [...]"   -> the quote is found in that passage: answer kept
+```
+
+A question the corpus cannot answer (`test-unans-01`, "Quel est le montant horaire brut du SMIC en vigueur actuellement ?") scored 0.860 and was refused by the gate without calling the model.
 
 ## Architecture
 
@@ -41,12 +58,14 @@ The system never answered a question the corpus cannot answer, at the price of 1
 
 ## Quickstart
 
+Requirements: [uv](https://docs.astral.sh/uv/), Python 3.12 or newer, network access for the first run, and about 2 GB of disk (corpus, the 470 MB embedding model, and PyTorch for CPU). Embedding the 14,389 passages on a CPU is the slow step and no timing is recorded here: split it with `--shard i/n`.
+
 ```bash
 uv sync --extra embed --extra api --extra llm
 uv run ragbench fetch                    # ~35 MB, sha512-verified
 uv run ragbench parse
 uv run ragbench embed --shard 1/1 && uv run ragbench embed --merge 1   # CPU; shard with --shard i/n to split
-uv run ragbench index                    # embedded Postgres, or set DATABASE_URL
+uv run ragbench index                    # embedded Postgres, or set DATABASE_URL (this drops and rebuilds `passages`)
 uv run ragbench search "durée légale du travail" --mode hybrid
 uv run pytest                            # no corpus or model needed; embedded Postgres, or TEST_DATABASE_URL
 ```
@@ -72,7 +91,7 @@ The test set (`evals/questions.jsonl`) has 45 questions written from articles dr
 
 ## Infrastructure
 
-`infra/terraform` defines 15 AWS resources: two S3 buckets, an SQS queue with a dead-letter queue, a DynamoDB table, a Secrets Manager secret, an IAM role and policy, and a CloudWatch log group. `ragbench aws ...` uses them (snapshots, embedding workers, request log). Everything is tested against the Floci emulator; the Terraform provider and the Python code both refuse non-loopback endpoints.
+`infra/terraform` defines 15 AWS resources: nine main objects (two S3 buckets, an SQS queue with a dead-letter queue, a DynamoDB table, a Secrets Manager secret, an IAM role and policy, and a CloudWatch log group) and six that configure them (bucket versioning, two public-access blocks, the dead-letter redrive policy, the secret's version and the policy attachment). `ragbench aws ...` uses them (snapshots, embedding workers, request log) except the log group, which is provisioned but never written to. Everything is tested against the Floci emulator; the Terraform provider and the Python code both refuse non-loopback endpoints. `Dockerfile` and `docker-compose.yml` have not been built or run (their headers say so); only their structure is tested. `deploy/vm/` holds the scripts of the author's own ARM demo VM, not a supported install path.
 
 ```bash
 scripts/install-tools.sh all && scripts/floci.sh up && scripts/infra-test.sh   # fmt, validate, apply, empty second plan
@@ -81,10 +100,11 @@ AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration
 
 ## Limits
 
-- The evidence threshold (`--min-evidence`, 0.87) was read off the 10 dev questions and is not calibrated.
+- The evidence gate's threshold (`--min-evidence`, 0.87) was read off the 10 dev questions and is not calibrated.
 - The citation checker verifies provenance (ids and quotes come from the retrieved passages), not that a quote supports the claim.
-- The test questions were drafted by an LLM from the target article and checked against the text, not written by users or lawyers.
+- The test questions were drafted by an LLM from the target article, not written by users or lawyers; the review steps are described in [evals/README.md](evals/README.md) but are not reproducible from this repository. Extra expected articles on 8 Syntec questions may have been found with the lexical search that is being scored.
 - Answers come from one open-weight model in one run; a larger or hosted model was not tried.
+- The retrieval baselines are simple (see above), the 12 paired intervals are reported without correction for multiple comparisons, and the corpus includes the Syntec agreement, which public retrieval benchmarks may also use: overlap with the embedding model's training data was not checked.
 - Terraform has never been applied to real AWS, and the emulator does not enforce IAM. This is not legal advice.
 
 ## License
