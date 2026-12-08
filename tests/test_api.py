@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from ragbench.answer import AskConfig
 from ragbench.api import create_app
 from ragbench.embed import HashEmbedder
-from ragbench.llm import StubLLM
+from ragbench.llm import BudgetExceeded, StubLLM
 from ragbench.obslog import StructuredLog
 from ragbench.retrieve import Retriever
 
@@ -84,3 +84,17 @@ def test_lexical_only_deployment_serves_lexical_and_answers_503_otherwise(indexe
         r = c.get("/search", params={"q": "durée légale", "mode": mode})
         assert r.status_code == 503 and "no embedding model" in r.json()["detail"]
     assert c.post("/ask", json={"question": "Quelle est la durée légale ?"}).status_code == 503
+
+
+def test_ask_answers_429_when_the_spending_cap_is_reached(indexed_conn):
+    class OverBudget:
+        name = "over-budget"
+
+        def complete(self, *a):
+            raise BudgetExceeded("cap 0.0100 USD reached")
+
+    app = create_app(
+        Retriever(indexed_conn, HashEmbedder()), OverBudget(), AskConfig(min_evidence=-1.0)
+    )
+    r = TestClient(app).post("/ask", json={"question": "durée légale du travail"})
+    assert r.status_code == 429 and "cap" in r.json()["detail"]
