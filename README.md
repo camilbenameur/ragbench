@@ -7,7 +7,7 @@
 **Cited question answering over French labour law, with retrieval you can measure.**
 
 - Corpus: the Code du travail and the Syntec collective agreement (Licence Ouverte), fetched from pinned, hash-checked npm packages.
-- Retrieval: lexical (PostgreSQL `tsvector`, `french`), vector (pgvector HNSW, `multilingual-e5-small`) and hybrid (reciprocal rank fusion).
+- Retrieval: lexical (PostgreSQL `tsvector`, `french`), vector (pgvector HNSW, `multilingual-e5-small`, weights pinned to a Hugging Face revision) and hybrid (reciprocal rank fusion).
 - Measured: recall@k, MRR and latency per mode with a paired bootstrap; citation validity and abstention for answers.
 - Infrastructure: a FastAPI service and Terraform for AWS, tested against a local AWS emulator.
 
