@@ -278,6 +278,20 @@ def _make_llm(args):
     return GuardedLLM(inner, CostGuard(cap, pricing)), pricing
 
 
+def generation_settings(args) -> dict:
+    """How the answers were produced, to be stored with them. Never includes a key."""
+    return {
+        "provider": args.provider,
+        "base_url": args.base_url if args.provider != "stub" else None,
+        "model": args.model if args.provider != "stub" else None,
+        "extra_body": json.loads(args.extra_body) if args.extra_body else None,
+        "passages": args.passages,
+        "min_evidence": args.min_evidence,
+        "price_in": args.price_in,
+        "price_out": args.price_out,
+    }
+
+
 def _ask_config(args, pricing):
     from .answer import AskConfig
 
@@ -364,7 +378,7 @@ def cmd_answer(args) -> int:
             a.request_id = log.request_id
             log.set(status=a.status, evidence_score=a.evidence_score)
             log.close()
-            rec = {**c, **answer_fields(a, llm.name)}
+            rec = {**c, **answer_fields(a, llm.name), "generation": generation_settings(args)}
             rec.update(status=a.status, answer=a.answer, citations=a.citations, problems=a.problems)
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             counts[a.status] += 1
@@ -404,7 +418,9 @@ def cmd_answer_eval(args) -> int:
             return 1
         llm, pricing = _make_llm(args)
         r = _retriever(args)
-        records = ae.run_live(qs, r, llm, _ask_config(args, pricing), _sink(args))
+        records = ae.run_live(
+            qs, r, llm, _ask_config(args, pricing), _sink(args), generation_settings(args)
+        )
         meta = {"source": f"live: {args.questions}"}
         if args.record:
             ae.write_records(records, args.record)

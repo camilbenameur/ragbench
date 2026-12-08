@@ -110,7 +110,7 @@ def summarise(
     return summary, pairs
 
 
-def _git_commit() -> str | None:
+def git_commit() -> str | None:
     try:
         out = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True
@@ -131,7 +131,7 @@ def build_report(
     draft = [q.id for q in questions if q.author == "draft-dev" or q.split == "dev"]
     return {
         "created": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "git_commit": _git_commit(),
+        "git_commit": git_commit(),
         **meta,
         "n_questions": len(questions),
         "n_answerable": sum(q.answerable for q in questions),

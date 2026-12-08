@@ -14,6 +14,7 @@ from pathlib import Path
 
 from . import metrics
 from .answer import REFUSED, STATUSES, AskConfig, ask, decide
+from .evaluate import git_commit
 from .llm import LLM
 from .obslog import StructuredLog
 from .questions import Question
@@ -51,11 +52,15 @@ def run_live(
     llm: LLM,
     cfg: AskConfig,
     sink: StructuredLog | None = None,
+    generation: dict | None = None,
 ) -> list[dict]:
     out = []
     for q in questions:
         a = ask(q.question, retriever, llm, cfg, sink, route="answer-eval")
-        out.append(make_record(q, a, llm.name))
+        rec = make_record(q, a, llm.name)
+        if generation:
+            rec["generation"] = generation
+        out.append(rec)
     return out
 
 
@@ -116,6 +121,9 @@ def score_records(records: list[dict], min_evidence: float) -> dict:
 
 def build_report(records: list[dict], min_evidence: float, meta: dict) -> dict:
     res = score_records(records, min_evidence)
+    generation = [
+        g for g in {json.dumps(r.get("generation"), sort_keys=True) for r in records} if g != "null"
+    ]
     drafts = [r["id"] for r in records if r["author"] == "draft-dev" or r["split"] == "dev"]
     llms = sorted({r["llm"] for r in records})
     stub = llms == ["stub"]
@@ -126,8 +134,10 @@ def build_report(records: list[dict], min_evidence: float, meta: dict) -> dict:
         reasons.append("the LLM is the offline stub: this tests the code, not a model")
     return {
         "created": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "git_commit": git_commit(),
         **meta,
         "llms": llms,
+        "generation": [json.loads(g) for g in generation] or None,
         "n_questions": len(records),
         "tokens_in": sum(r["tokens_in"] for r in records),
         "tokens_out": sum(r["tokens_out"] for r in records),
@@ -151,7 +161,14 @@ def render_markdown(r: dict) -> str:
         L += [f"**NOT PUBLISHABLE.** {r['not_publishable_reason']}.", ""]
     a, u = r["answerable"], r["unanswerable"]
     L += [
-        f"- LLM: {', '.join(r['llms'])}; evidence gate: best cosine >= {r['min_evidence']}",
+        f"- LLM: {', '.join(r['llms'])}; evidence gate: best cosine >= {r['min_evidence']}; "
+        f"code commit: {r.get('git_commit')}",
+        f"- source: {r.get('source', 'n/a')}",
+        *(
+            [f"- generation settings: {json.dumps(g, sort_keys=True)}" for g in r["generation"]]
+            if r.get("generation")
+            else ["- generation settings: not recorded"]
+        ),
         f"- questions: {r['n_questions']} ({r['n_answerable']} answerable, "
         f"{r['n_unanswerable']} unanswerable); estimated cost {r['cost_usd_est']} USD "
         f"({r['tokens_in']} tokens in, {r['tokens_out']} out)",

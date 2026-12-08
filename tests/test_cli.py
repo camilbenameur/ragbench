@@ -89,3 +89,17 @@ def test_extra_body_must_be_a_json_object(provider):
             cli._make_llm(args(extra_body=bad))
     cli._make_llm(args(extra_body='{"chat_template_kwargs": {"reasoning_effort": "low"}}'))
     assert provider.kwargs["extra_body"] == {"chat_template_kwargs": {"reasoning_effort": "low"}}
+
+
+def test_generation_settings_record_the_server_and_never_a_key(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-secret-value")
+    a = args(
+        extra_body='{"chat_template_kwargs": {"reasoning_effort": "low"}}',
+        passages=5,
+        min_evidence=0.87,
+    )
+    s = cli.generation_settings(a)
+    assert s["base_url"] == "http://127.0.0.1:1/v1" and s["model"] == "m"
+    assert s["extra_body"] == {"chat_template_kwargs": {"reasoning_effort": "low"}}
+    assert s["min_evidence"] == 0.87
+    assert "sk-secret-value" not in str(s) and "key" not in " ".join(s)

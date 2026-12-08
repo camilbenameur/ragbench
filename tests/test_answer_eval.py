@@ -124,3 +124,19 @@ def test_replay_at_a_lower_threshold_than_recorded_is_refused_not_silently_score
     assert ae.score_record(rec, 0.87)["status"] == "refused_no_evidence"
     with pytest.raises(ValueError, match="record again"):
         ae.score_record(rec, 0.70)
+
+
+def test_report_names_the_code_commit_the_source_and_the_generation_settings():
+    gen = {"provider": "openai-compat", "base_url": "http://127.0.0.1:8080/v1", "model": "m"}
+    r = rec("a1", True, ["A"], GOOD) | {"generation": gen}
+    rep = ae.build_report([r], 0.5, {"source": "recorded: evals/recorded/x.jsonl"})
+    assert rep["generation"] == [gen] and "git_commit" in rep
+    text = ae.render_markdown(rep)
+    assert "evals/recorded/x.jsonl" in text and '"base_url": "http://127.0.0.1:8080/v1"' in text
+    assert "code commit:" in text
+
+
+def test_recordings_without_settings_say_so():
+    rep = ae.build_report([rec("a1", True, ["A"], GOOD)], 0.5, {})
+    assert rep["generation"] is None
+    assert "generation settings: not recorded" in ae.render_markdown(rep)
