@@ -28,6 +28,12 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
+      # deploy/vm/requirements.txt (installed on the demo VM) must be the export of uv.lock
+      - run: |
+          uv export --frozen --extra api --extra aws --no-dev --no-emit-project --no-header \
+            --no-emit-package pgserver --no-emit-package fasteners --no-emit-package platformdirs \
+            --no-emit-package psutil -o "$RUNNER_TEMP/requirements.txt"
+          diff "$RUNNER_TEMP/requirements.txt" deploy/vm/requirements.txt
       # Re-scores recorded answers of the offline stub LLM: this exercises the gate, the citation
       # checker and the metric code. It says nothing about the quality of any model.
       - run: uv run ragbench answer-eval --recorded evals/recorded/dev-stub.jsonl --out "$RUNNER_TEMP/answers" --tag ci

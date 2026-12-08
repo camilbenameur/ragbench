@@ -1,5 +1,6 @@
 """The Docker files cannot be run in the development environment: check their structure only."""
 
+import re
 from pathlib import Path
 
 import yaml
@@ -30,3 +31,24 @@ def test_ci_has_a_pgvector_service_and_the_recorded_replay():
     assert "TEST_DATABASE_URL" in job["env"] and "DATABASE_URL" not in job["env"]
     runs = " ".join(s.get("run", "") for s in job["steps"])
     assert "pytest" in runs and "--recorded" in runs and "ruff check" in runs
+
+
+def test_vm_python_dependencies_come_from_the_locked_hashed_requirements():
+    script = (ROOT / "deploy" / "vm" / "provision.sh").read_text()
+    flat = " ".join(script.replace("\\\n", " ").split())
+    assert '--require-hashes -r "$(dirname "$0")/requirements.txt"' in flat
+    installs = [
+        ln for ln in script.replace("\\\n", " ").splitlines() if re.search(r"pip\"? install", ln)
+    ]
+    assert installs and all("-r " in ln and ">=" not in ln for ln in installs)
+    reqs = (ROOT / "deploy" / "vm" / "requirements.txt").read_text()
+    names = [line.split("==")[0] for line in reqs.splitlines() if "==" in line]
+    assert {"boto3", "fastapi", "uvicorn", "psycopg", "pgvector", "numpy"} <= set(names)
+    assert "pgserver" not in names  # the VM uses its own PostgreSQL, not the embedded one
+    assert all(f"{n}==" in reqs for n in names)
+    assert reqs.count("--hash=sha256:") >= len(names)
+    lock = (ROOT / "uv.lock").read_text()
+    for line in reqs.splitlines():
+        if "==" in line and not line.startswith(" "):
+            name, version = line.split(" ")[0].split("==")
+            assert f'name = "{name}"\nversion = "{version}"' in lock, name

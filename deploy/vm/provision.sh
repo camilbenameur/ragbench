@@ -25,13 +25,17 @@ fi
 
 if [ ! -x "$PG_ENV/bin/initdb" ]; then
   $N "$RB_HOME/bin/micromamba" create -y -p "$PG_ENV" -c conda-forge --override-channels \
-    postgresql pgvector   # (pgvector's conda build needs the current PostgreSQL, 18.x)
+    postgresql pgvector   # not version-pinned: pgvector's conda build needs the current PostgreSQL, 18.x
 fi
 ls "$PG_ENV/share/extension/vector.control" >/dev/null   # pgvector is really there
 
 if [ ! -x "$VENV/bin/python" ]; then python3 -m venv "$VENV"; fi
-$N "$VENV/bin/pip" install -q --disable-pip-version-check \
-  'numpy>=2.5.5' 'pgvector>=0.5.1' 'psycopg[binary]>=3.3.9' 'fastapi>=0.165.2' 'uvicorn>=0.55.0' 'boto3'
+# The exact versions and hashes of uv.lock (the ones CI tests), exported to requirements.txt:
+#   uv export --frozen --extra api --extra aws --no-dev --no-emit-project --no-header \
+#     --no-emit-package pgserver --no-emit-package fasteners --no-emit-package platformdirs \
+#     --no-emit-package psutil -o deploy/vm/requirements.txt
+$N "$VENV/bin/pip" install -q --disable-pip-version-check --require-hashes \
+  -r "$(dirname "$0")/requirements.txt"
 
 if [ ! -f "$PGDATA/PG_VERSION" ]; then
   "$PG_ENV/bin/initdb" -D "$PGDATA" -U ragbench --auth-local=trust --auth-host=reject -E UTF8 >/dev/null
