@@ -48,7 +48,7 @@ uv run ragbench parse
 uv run ragbench embed --shard 1/1 && uv run ragbench embed --merge 1   # CPU; shard with --shard i/n to split
 uv run ragbench index                    # embedded Postgres, or set DATABASE_URL
 uv run ragbench search "durée légale du travail" --mode hybrid
-uv run pytest                            # no corpus or model needed
+uv run pytest                            # no corpus or model needed; embedded Postgres, or TEST_DATABASE_URL
 ```
 
 Answers come from any OpenAI-compatible chat-completions server. Retrieval and generation are separate steps, so they can run on different machines:
@@ -61,6 +61,8 @@ uv run ragbench answer --contexts contexts.jsonl --out answers.jsonl \
 ```
 
 `answer` applies the evidence gate and the citation check, then prints how many questions were answered with valid citations, abstained, or failed the check. The key is read from `OPENAI_API_KEY` (change it with `--api-key-env`; local servers need none). Prices default to 0; non-zero prices require `--accept-paid-calls` and `--max-usd`, a hard cap enforced before each call. `ragbench ask` and `ragbench serve` take the same options.
+
+The tests rebuild the `passages` table, so they never read `DATABASE_URL`: `TEST_DATABASE_URL` points them at a disposable database (they refuse one that already holds other passages), and without it they use an embedded Postgres.
 
 ## Evaluation
 

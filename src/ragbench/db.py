@@ -51,6 +51,11 @@ def database_url(data_dir: Path) -> str:
     url = os.environ.get("DATABASE_URL")
     if url:
         return url
+    return embedded_url(data_dir)
+
+
+def embedded_url(data_dir: Path) -> str:
+    """URI of the embedded Postgres in `data_dir/pgdata`, whatever `DATABASE_URL` says."""
     global _server
     if _server is None:
         import pgserver
@@ -59,8 +64,8 @@ def database_url(data_dir: Path) -> str:
     return _server.get_uri()
 
 
-def connect(data_dir: Path) -> psycopg.Connection:
-    url = database_url(data_dir)
+def connect(data_dir: Path, url: str | None = None) -> psycopg.Connection:
+    url = url or database_url(data_dir)
     conn = psycopg.connect(url, autocommit=True)
     conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
     register_vector(conn)

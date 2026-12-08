@@ -26,6 +26,7 @@ def test_ci_has_a_pgvector_service_and_the_recorded_replay():
     wf = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
     job = wf["jobs"]["test"]
     assert job["services"]["postgres"]["image"].startswith("pgvector/pgvector:")
-    assert "DATABASE_URL" in job["env"]
+    # the tests wipe `passages`: CI must hand them TEST_DATABASE_URL, never DATABASE_URL
+    assert "TEST_DATABASE_URL" in job["env"] and "DATABASE_URL" not in job["env"]
     runs = " ".join(s.get("run", "") for s in job["steps"])
     assert "pytest" in runs and "--recorded" in runs and "ruff check" in runs

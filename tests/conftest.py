@@ -1,5 +1,6 @@
 import pytest
 
+from pgtest import open_test_db, refuse_foreign_passages
 from ragbench import db
 from ragbench.embed import HashEmbedder
 
@@ -54,13 +55,9 @@ def passages():
 
 @pytest.fixture(scope="session")
 def indexed_conn(tmp_path_factory):
-    pytest.importorskip("pgserver")
-    data = tmp_path_factory.mktemp("pg")
-    try:
-        conn = db.connect(data)
-    except Exception as e:  # embedded Postgres unavailable on this machine
-        pytest.skip(f"embedded postgres unavailable: {e}")
+    conn = open_test_db(tmp_path_factory.mktemp("pg"))
     passages = make_passages()
+    refuse_foreign_passages(conn, {p["passage_id"] for p in passages})
     emb = HashEmbedder().embed_passages([p["embed_text"] for p in passages])
     db.build_index(conn, passages, emb)
     yield conn
