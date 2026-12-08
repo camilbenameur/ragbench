@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import itertools
 import json
+import os
+import platform
 import statistics
 import subprocess
 import time
@@ -24,12 +26,35 @@ def score_ranking(ranked: list[str], expected: list[str]) -> dict[str, float]:
     return s
 
 
+def machine_info() -> dict:
+    """Where the latencies were measured: CPU model (when the OS says), cores, OS, Python."""
+    cpu = platform.processor()
+    try:
+        with open("/proc/cpuinfo") as f:
+            cpu = next(
+                (line.split(":", 1)[1].strip() for line in f if line.startswith("model name")), cpu
+            )
+    except OSError:
+        pass
+    return {
+        "cpu": cpu or "unknown",
+        "cpu_count": os.cpu_count(),
+        "platform": platform.platform(),
+        "python": platform.python_version(),
+    }
+
+
 def run_mode(retriever: Retriever, questions: list[Question], mode: str) -> list[dict]:
-    """One record per answerable question: scores, latency (query embedding included)."""
+    """One record per answerable question: scores, latency (query embedding included).
+
+    One untimed query runs first, so the first question does not pay for the cold start of the
+    database cache or of the embedding model.
+    """
     rows = []
-    for q in questions:
-        if not q.answerable:
-            continue
+    answerable = [q for q in questions if q.answerable]
+    if answerable:
+        retriever.search(answerable[0].question, mode, limit=retriever.candidates)
+    for q in answerable:
         t0 = time.perf_counter()
         hits = retriever.search(q.question, mode, limit=retriever.candidates)
         ms = (time.perf_counter() - t0) * 1000
@@ -139,6 +164,11 @@ def render_markdown(r: dict) -> str:
         f"- embedding model: {r['embedding_model']}; RRF k = {r['rrf_k']}; "
         f"candidates per ranker = {r['candidates']}",
         f"- corpus lock: {r.get('corpus', 'n/a')}; code commit: {r['git_commit']}",
+    ]
+    if r.get("machine"):
+        m = r["machine"]
+        L.append(f"- machine: {m['cpu']}, {m['cpu_count']} logical CPUs, {m['platform']}")
+    L += [
         f"- metrics at article level (passages collapsed to articles); bootstrap "
         f"{r['bootstrap']['resamples']} paired resamples of questions, 95% percentile interval",
         "",

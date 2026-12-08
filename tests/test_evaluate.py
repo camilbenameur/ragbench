@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from ragbench import answer_eval, evaluate
@@ -85,3 +87,35 @@ def test_either_dev_marker_makes_an_answer_report_unpublishable(author, split):
         "tokens_in": 1, "tokens_out": 1, "cost_usd_est": 0.0,
     }  # fmt: skip
     assert answer_eval.build_report([record], 0.5, {})["publishable"] is False
+
+
+def test_the_cold_first_query_is_not_timed():
+    class Slow:
+        candidates = 10
+
+        def __init__(self):
+            self.calls = 0
+
+        def search(self, query, mode, limit):
+            self.calls += 1
+            if self.calls == 1:
+                time.sleep(0.3)  # the cold start
+            return []
+
+    r = Slow()
+    questions = [
+        Question(f"q{i}", "une question ?", ["A"], True, "human", "test") for i in range(3)
+    ]
+    out = evaluate.run_mode(r, questions, "lexical")
+    assert r.calls == 4 and len(out) == 3
+    assert max(row["latency_ms"] for row in out) < 100
+
+
+def test_machine_info_names_the_cpu_and_the_report_prints_it():
+    m = evaluate.machine_info()
+    assert m["cpu_count"] and m["platform"] and m["cpu"]
+    rep = evaluate.build_report(
+        [q("llm-drafted", "test")], {"lexical": rows([1])}, {"machine": m}, n_boot=50
+    )
+    rep.update(embedding_model="x", rrf_k=60, candidates=100)
+    assert "machine:" in evaluate.render_markdown(rep)

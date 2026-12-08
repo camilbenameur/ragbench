@@ -227,6 +227,7 @@ def cmd_eval(args) -> int:
         "corpus": corpus,
         "questions_file": str(args.questions),
         "split_filter": args.split,
+        "machine": ev.machine_info(),
     }
     report = ev.build_report(qs, per_mode, meta, n_boot=args.bootstrap)
     j, m = ev.write_report(report, args.out, args.tag)
