@@ -3,11 +3,19 @@ import json
 import pytest
 
 from ragbench import answer
-from ragbench.answer import AskConfig, Parsed, ask, build_prompt, parse_output, verify_citations
+from ragbench.answer import (
+    AskConfig,
+    Parsed,
+    ask,
+    build_prompt,
+    parse_output,
+    retrieve_with_evidence,
+    verify_citations,
+)
 from ragbench.embed import HashEmbedder
 from ragbench.llm import LLMResult, StubLLM, Usage
 from ragbench.obslog import StructuredLog
-from ragbench.retrieve import Hit, Retriever
+from ragbench.retrieve import Hit, Retriever, lexical
 
 P = [
     {
@@ -166,6 +174,36 @@ def test_gate_refuses_without_calling_the_llm(retriever):
     a = ask("durée légale du travail", retriever, Boom(), AskConfig(min_evidence=2.0))
     assert a.status == "refused_no_evidence"
     assert a.answer is None and a.usage.input_tokens == 0
+
+
+QUESTION = "durée légale de travail effectif trente-cinq heures"
+
+
+def test_evidence_is_the_best_cosine_of_the_vector_side_in_every_mode(retriever, passages):
+    e = HashEmbedder()
+    best = max(
+        float(v @ e.embed_queries([QUESTION])[0])
+        for v in e.embed_passages([p["embed_text"] for p in passages])
+    )
+    lex_top = lexical(retriever.conn, QUESTION)[0].score
+    assert best != pytest.approx(lex_top)  # a ts_rank value would not pass for a cosine
+    for mode in ("lexical", "vector", "hybrid"):
+        _, evidence = retrieve_with_evidence(retriever, QUESTION, 5, mode)
+        assert evidence == pytest.approx(best, abs=1e-6)
+
+
+def test_evidence_is_lower_for_an_unrelated_question(retriever):
+    _, near = retrieve_with_evidence(retriever, QUESTION, 5)
+    _, far = retrieve_with_evidence(retriever, "recette de la tarte aux pommes", 5)
+    assert far < near
+
+
+def test_gate_boundary_is_inclusive_at_the_measured_evidence(retriever):
+    _, evidence = retrieve_with_evidence(retriever, QUESTION, 5)
+    at = ask(QUESTION, retriever, StubLLM(), AskConfig(min_evidence=evidence))
+    assert at.status == "answered" and at.evidence_score == evidence
+    above = ask(QUESTION, retriever, Boom(), AskConfig(min_evidence=evidence + 1e-6))
+    assert above.status == "refused_no_evidence"
 
 
 class Liar:

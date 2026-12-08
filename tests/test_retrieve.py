@@ -1,3 +1,5 @@
+import pytest
+
 from ragbench import evaluate, retrieve
 from ragbench.embed import HashEmbedder
 from ragbench.questions import Question
@@ -60,6 +62,38 @@ def test_hybrid_and_modes(indexed_conn):
         assert "unknown mode" in str(e)
     else:
         raise AssertionError("expected ValueError")
+
+
+class _OtherTextEmbedder:
+    """Embeds a fixed text whatever the query, so the vector ranker can disagree with the lexical one."""
+
+    name = "other-text"
+    dim = HashEmbedder.dim
+
+    def __init__(self, text):
+        self.text = text
+        self.inner = HashEmbedder()
+
+    def embed_queries(self, texts):
+        return self.inner.embed_queries([self.text] * len(texts))
+
+    embed_passages = HashEmbedder.embed_passages
+
+
+def test_hybrid_fuses_two_rankings_that_disagree(indexed_conn):
+    lexical_query = "ingénieurs cadres coefficient congé"
+    r = Retriever(
+        indexed_conn,
+        _OtherTextEmbedder("sécurité santé employeur mesures nécessaires congé ouvrables mois"),
+    )
+    lex = [h.article_id for h in r.search(lexical_query, "lexical", 5)]
+    vec = [h.article_id for h in r.search(lexical_query, "vector", 5)]
+    hyb = r.search(lexical_query, "hybrid", 5)
+    assert lex[:2] == ["A4", "A2"] and vec[:2] == ["A5", "A2"] and vec.index("A4") == 4
+    # A2 is second for both rankers and first for neither; fusion puts it first.
+    assert hyb[0].article_id == "A2"
+    assert hyb[0].score == pytest.approx(2 / 62)
+    assert [h.article_id for h in hyb] != lex and [h.article_id for h in hyb] != vec
 
 
 def test_evaluation_report_end_to_end(indexed_conn, tmp_path):
