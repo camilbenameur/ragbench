@@ -1,0 +1,87 @@
+import pytest
+
+from ragbench import answer_eval, evaluate
+from ragbench.questions import Question
+
+
+def test_score_ranking_exact_values():
+    ranked = ["x", "a", "b", "y", "c"]
+    s = evaluate.score_ranking(ranked, ["a", "c"])
+    assert s == {"recall@1": 0.0, "recall@5": 1.0, "recall@10": 1.0, "mrr@10": 0.5}
+    far = [f"n{i}" for i in range(6)] + ["a"]  # the expected article is 7th
+    s = evaluate.score_ranking(far, ["a"])
+    assert s["recall@5"] == 0.0 and s["recall@10"] == 1.0 and s["mrr@10"] == pytest.approx(1 / 7)
+    beyond = [f"n{i}" for i in range(10)] + ["a"]  # 11th: outside every cutoff
+    assert set(evaluate.score_ranking(beyond, ["a"]).values()) == {0.0}
+
+
+def rows(values, ids=("q1", "q2", "q3", "q4")):
+    ids = ids[: len(values)]
+    return [
+        {"id": i, "latency_ms": 1.0, **{m: v for m in evaluate.METRIC_NAMES}}
+        for i, v in zip(ids, values, strict=True)
+    ]
+
+
+def test_paired_difference_has_the_sign_of_a_minus_b_and_lies_in_its_interval():
+    per_mode = {"lexical": rows([0, 0, 1, 0]), "vector": rows([1, 1, 1, 1])}
+    summary, pairs = evaluate.summarise(per_mode, n_boot=500)
+    assert summary["lexical"]["recall@5"]["mean"] == 0.25
+    assert summary["vector"]["recall@5"]["mean"] == 1.0
+    p = next(p for p in pairs if p["metric"] == "recall@5")
+    assert (p["a"], p["b"], p["n"]) == ("lexical", "vector", 4)
+    assert p["diff_a_minus_b"] == pytest.approx(-0.75)  # lexical is worse: negative
+    lo, hi = p["ci95"]
+    assert lo <= p["diff_a_minus_b"] <= hi and hi < 0  # the interval excludes 0, same sign
+    swapped = next(
+        p
+        for p in evaluate.summarise(
+            {"lexical": per_mode["vector"], "vector": per_mode["lexical"]}, 500
+        )[1]
+        if p["metric"] == "recall@5"
+    )
+    assert swapped["diff_a_minus_b"] == pytest.approx(0.75)
+
+
+def test_pairs_use_only_questions_scored_in_both_modes():
+    per_mode = {
+        "lexical": rows([1, 0], ("q1", "q2")),
+        "vector": rows([1, 1, 1], ("q1", "q2", "q3")),
+    }
+    _, pairs = evaluate.summarise(per_mode, n_boot=100)
+    assert {p["n"] for p in pairs} == {2}
+
+
+def q(author, split):
+    return Question("x1", "une question ?", ["A"], True, author, split)
+
+
+@pytest.mark.parametrize(
+    "author, split",
+    [("llm-drafted", "dev"), ("draft-dev", "test"), ("draft-dev", "dev")],
+)
+def test_either_dev_marker_makes_a_retrieval_report_unpublishable(author, split):
+    per_mode = {"lexical": rows([1, 0, 1, 1])}
+    rep = evaluate.build_report([q(author, split)], per_mode, {}, n_boot=50)
+    assert rep["publishable"] is False
+
+
+def test_a_test_split_report_is_publishable():
+    rep = evaluate.build_report([q("llm-drafted", "test")], {"lexical": rows([1])}, {}, n_boot=50)
+    assert rep["publishable"] is True
+
+
+REFUSAL = '{"refusal": true, "answer": null, "citations": []}'
+
+
+@pytest.mark.parametrize(
+    "author, split", [("llm-drafted", "dev"), ("draft-dev", "test"), ("draft-dev", "dev")]
+)
+def test_either_dev_marker_makes_an_answer_report_unpublishable(author, split):
+    record = {
+        "id": "x1", "question": "q ?", "answerable": True, "expected_ids": ["A"],
+        "author": author, "split": split, "evidence_score": 0.95,
+        "passages": [{"article_id": "A", "text": "texte"}], "raw_output": REFUSAL, "llm": "x",
+        "tokens_in": 1, "tokens_out": 1, "cost_usd_est": 0.0,
+    }  # fmt: skip
+    assert answer_eval.build_report([record], 0.5, {})["publishable"] is False
