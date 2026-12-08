@@ -8,14 +8,18 @@ shard is computed independently, so the work can be spread over several processe
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+from importlib import metadata
 from pathlib import Path
 from typing import Protocol
 
 import numpy as np
 
 MODEL_NAME = "intfloat/multilingual-e5-small"
+# Hugging Face commit of the weights and tokenizer, so that a rebuilt index uses the same model.
+MODEL_REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
 DIM = 384
 QUERY_PREFIX = "query: "
 PASSAGE_PREFIX = "passage: "
@@ -33,17 +37,32 @@ class E5Embedder:
     """intfloat/multilingual-e5-small (mean pooling, L2-normalised, 'query: '/'passage: ')."""
 
     name = MODEL_NAME
+    revision = MODEL_REVISION
     dim = DIM
 
-    def __init__(self, threads: int | None = None, max_length: int = 512, batch_size: int = 32):
+    def __init__(
+        self,
+        threads: int | None = None,
+        max_length: int = 512,
+        batch_size: int = 32,
+        tokenizer=None,
+        model=None,
+    ):
+        """`tokenizer` and `model` replace the downloaded ones (tests pass small stand-ins)."""
         import torch
-        from transformers import AutoModel, AutoTokenizer
 
         if threads:
             torch.set_num_threads(threads)
         self._torch = torch
-        self.tok = AutoTokenizer.from_pretrained(MODEL_NAME)
-        self.model = AutoModel.from_pretrained(MODEL_NAME).eval()
+        if tokenizer is None or model is None:
+            from transformers import AutoModel, AutoTokenizer
+
+            tokenizer = tokenizer or AutoTokenizer.from_pretrained(
+                MODEL_NAME, revision=MODEL_REVISION
+            )
+            model = model or AutoModel.from_pretrained(MODEL_NAME, revision=MODEL_REVISION).eval()
+        self.tok = tokenizer
+        self.model = model
         self.max_length = max_length
         self.batch_size = batch_size
 
@@ -134,8 +153,21 @@ def embed_shard(
     return out
 
 
+def library_versions() -> dict[str, str]:
+    """Versions of the packages that run the model, for the cache metadata."""
+    out = {}
+    for pkg in ("torch", "transformers"):
+        with contextlib.suppress(metadata.PackageNotFoundError):
+            out[pkg] = metadata.version(pkg)
+    return out
+
+
 def merge_shards(
-    passages_path: Path, cache_dir: Path, n_shards: int, model_name: str = MODEL_NAME
+    passages_path: Path,
+    cache_dir: Path,
+    n_shards: int,
+    model_name: str = MODEL_NAME,
+    model_revision: str | None = MODEL_REVISION,
 ) -> Path:
     passages = load_passages(passages_path)
     parts = []
@@ -150,6 +182,8 @@ def merge_shards(
     np.save(cache_dir / "embeddings.npy", mat)
     meta = {
         "model": model_name,
+        "revision": model_revision,
+        "libraries": library_versions(),
         "dim": DIM,
         "n": int(mat.shape[0]),
         "passages_sha256": file_sha256(passages_path),

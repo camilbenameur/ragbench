@@ -222,6 +222,7 @@ def cmd_eval(args) -> int:
     corpus = ", ".join(f"{e['package']}@{e['version']}" for e in lock.get("sources", [])) or "n/a"
     meta = {
         "embedding_model": r.embedder.name if r.embedder else "n/a",
+        "embedding_revision": getattr(r.embedder, "revision", None),
         "rrf_k": args.rrf_k,
         "candidates": r.candidates,
         "corpus": corpus,

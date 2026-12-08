@@ -161,7 +161,9 @@ def render_markdown(r: dict) -> str:
     L += [
         f"- questions: {r['n_questions']} ({r['n_answerable']} answerable scored; "
         f"{r['n_unanswerable_excluded']} unanswerable excluded from retrieval metrics)",
-        f"- embedding model: {r['embedding_model']}; RRF k = {r['rrf_k']}; "
+        f"- embedding model: {r['embedding_model']}"
+        + (f" @ {r['embedding_revision'][:12]}" if r.get("embedding_revision") else "")
+        + f"; RRF k = {r['rrf_k']}; "
         f"candidates per ranker = {r['candidates']}",
         f"- corpus lock: {r.get('corpus', 'n/a')}; code commit: {r['git_commit']}",
     ]
