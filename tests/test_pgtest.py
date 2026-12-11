@@ -11,7 +11,9 @@ from ragbench.embed import HashEmbedder
 def _other_database(conn, name):
     conn.execute(f"DROP DATABASE IF EXISTS {name}")
     conn.execute(f"CREATE DATABASE {name}")
-    return psycopg.connect(make_conninfo(conn.info.dsn, dbname=name), autocommit=True)
+    return psycopg.connect(
+        make_conninfo(conn.info.dsn, dbname=name, password=conn.info.password), autocommit=True
+    )
 
 
 def test_ambient_database_url_is_never_used(tmp_path, monkeypatch):
