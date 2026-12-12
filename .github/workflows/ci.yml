@@ -2,6 +2,8 @@ name: ci
 on:
   push:
   pull_request:
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -20,11 +22,15 @@ jobs:
       # CI is set by the runner: a database that cannot be reached fails the build instead of skipping.
       TEST_DATABASE_URL: postgresql://postgres:ragbench@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.13.15"
           python-version: "3.12"
-      - run: uv sync --extra api --extra aws --extra embed  # torch (CPU) for the embedder tests
+          enable-cache: false
+      - run: uv sync --locked --extra api --extra aws --extra embed  # torch (CPU) for the embedder tests
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
@@ -42,15 +48,19 @@ jobs:
   infra:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.13.15"
           python-version: "3.12"
+          enable-cache: false
       - run: scripts/install-tools.sh all
       - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: scripts/floci.sh up
       - run: scripts/infra-test.sh
-      - run: uv sync --extra aws
+      - run: uv sync --locked --extra aws
       - run: uv run pytest -m integration tests/integration
         env:
           AWS_ENDPOINT_URL: http://127.0.0.1:4566

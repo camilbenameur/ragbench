@@ -1,6 +1,6 @@
 [project]
 name = "ragbench"
-version = "0.0.1"
+version = "0.1.0"
 description = "Cited question answering over French labour law, with measured retrieval (lexical vs vector vs hybrid)."
 readme = "README.md"
 license = { text = "MIT" }
