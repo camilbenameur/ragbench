@@ -10,10 +10,21 @@
   - Drafted by an LLM that saw only the target article. The author reports that each question was then read by a second LLM pass, that the quoted answer was checked against the article text, and that paraphrases were kept from copying the article's wording. None of this is scripted or stored in this repository, so it cannot be re-run from it: `ragbench questions check` validates the format, the ids against the corpus and the dev/test rule, and nothing more. Not reviewed by a lawyer.
   - Articles that answer equally well were added to `expected_ids` for 8 of the 45 answerable questions (all Syntec: `test-syntec-01`, `02`, `03`, `05`, `07`, `08`, `11`, `13`). How each extra id was found is not recorded. The tool offered for looking articles up, `ragbench questions search`, runs the lexical retriever that the evaluation scores, so the lexical mode may be slightly favoured on those 8 questions (the tool offers no vector or hybrid search; lexical still scores lowest).
 - `recorded/dev-stub.jsonl`: retrieved passages and raw outputs of the offline stub model on `dev001` to `dev010`, replayed in CI with `ragbench answer-eval --recorded`. It exercises the gate, the citation checker and the metric code, not a model.
-- `results/`: dated reports written by `ragbench eval` and `ragbench answer-eval`. Only the two published `*-test` reports (retrieval and answers, each as `.json` and `.md`) are tracked; everything else in this folder is ignored (see `.gitignore`).
+- `results/`: dated reports written by `ragbench eval` and `ragbench answer-eval`. Tracked: the two published `*-test` reports (retrieval and answers, each as `.json` and `.md`) and one development run, `2026-12-23-235931-dev` (see below); everything else in this folder is ignored (see `.gitignore`).
 - `runs/`: working files of a run (retrieved contexts, raw answer files); ignored. The committed copy of the answer run is `recorded/test-gpt-oss-20b.jsonl`: the answers report's `source` field still names the original path `evals/runs/test-gpt-oss-20b-answers.jsonl`, which is not in the repository.
 
 Format: one JSON object per line with `id`, `question`, `expected_ids` (article ids, `LEGIARTI...` or `KALIARTI...`; empty when `answerable` is false), `answerable`, `author`, `split`, `notes`. `ragbench questions check` validates a file against the corpus.
+
+## The development run of 2026-12-23
+
+`results/2026-12-23-235931-dev.*` scores all ten retrieval modes on the 36 answerable dev questions, at commit `6ec8a91`, with no constant tuned. It is stamped "NOT PUBLISHABLE": it says which way to look, not how good a mode is, and the main README quotes no figure from it. The command it stands for is:
+
+```bash
+ragbench eval --questions evals/dev.jsonl --split dev --tag dev --threads 2 \
+  --modes lexical,vector,hybrid,bm25,hybrid-bm25,lexical-rerank,vector-rerank,hybrid-rerank,bm25-rerank,hybrid-bm25-rerank
+```
+
+It was not produced by one run of that command. The per-question rows were computed with the same functions by a resumable script that is not in this repository, over several processes (some of them at the same time) on a loaded 8-vCPU virtual machine, and `ragbench eval` then wrote the report from those rows. The five modes without a reranker were run again through the unchanged command and gave the same top 10 articles and scores for every question; the five `-rerank` modes were not run a second time as a whole. **The latency columns cannot be compared**: they mostly measure the load of the machine.
 
 ## The gpt-oss-20b answer run
 

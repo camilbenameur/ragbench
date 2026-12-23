@@ -12,4 +12,7 @@ evals/results/*
 !evals/results/*-test.md
 !evals/results/*-test-*.json
 !evals/results/*-test-*.md
+# The one committed development run (not publishable); other dev runs stay untracked.
+!evals/results/2026-12-23-235931-dev.json
+!evals/results/2026-12-23-235931-dev.md
 evals/runs/

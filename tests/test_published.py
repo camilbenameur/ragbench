@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 
 from ragbench import answer_eval as ae
+from ragbench import evaluate as ev
 from ragbench import questions as qm
+from ragbench.retrieve import MODES
 
 ROOT = Path(__file__).parent.parent
 EVALS = ROOT / "evals"
@@ -15,6 +17,7 @@ README = (ROOT / "README.md").read_text()
 RECORDED = EVALS / "recorded" / "test-gpt-oss-20b.jsonl"
 ANSWERS_REPORT = EVALS / "results" / "2026-12-07-202721-answers-test-gpt-oss-20b.json"
 RETRIEVAL_REPORT = EVALS / "results" / "2026-12-07-184014-test.json"
+DEV_REPORT = EVALS / "results" / "2026-12-23-235931-dev.json"
 PASSAGES = ROOT / "data" / "processed" / "passages.jsonl"
 # Kinds of the dev questions after the first ten; each note starts with its kind.
 DEV_KINDS = (
@@ -85,6 +88,18 @@ def test_the_dev_questions_added_after_the_first_ten_are_balanced_by_kind():
     assert {q.author for q in added} == {"draft-dev"}
     assert [q.id for q in added] == [f"dev{n:03d}" for n in range(11, 46)]
     assert len({q.question for q in added}) == len(added)
+
+
+def test_the_committed_dev_report_scores_every_mode_on_the_current_dev_set():
+    report = json.loads(DEV_REPORT.read_text())
+    assert report["publishable"] is False and report["split_filter"] == "dev"
+    assert set(report["per_question"]) == set(report["summary"]) == set(MODES)
+    expected = {q.id: q.expected_ids for q in qm.load(EVALS / "dev.jsonl") if q.answerable}
+    for mode, rows in report["per_question"].items():
+        assert [r["id"] for r in rows] == list(expected), mode
+        for r in rows:
+            scores = ev.score_ranking(r["top10"], expected[r["id"]])
+            assert {m: r[m] for m in scores} == scores, (mode, r["id"])
 
 
 @pytest.mark.skipif(not PASSAGES.exists(), reason="needs `ragbench parse` (the corpus)")
