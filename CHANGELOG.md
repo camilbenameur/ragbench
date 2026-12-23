@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+- The citation checker reads every hyphen and dash as "-", and checks article numbers written in
+  lower case, in a list or with a star ("R*1422-1"). Re-scoring the recorded gpt-oss-20b answers
+  gives 29 of 45 answered (25 citing an expected article) instead of 28 (24):
+  `evals/results/2026-12-23-193442-answers-test-gpt-oss-20b.*`.
+
 ## [0.1.0]
 
 First tagged version.

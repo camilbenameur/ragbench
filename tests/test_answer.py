@@ -72,6 +72,29 @@ def test_id_written_in_the_answer_text_must_be_retrieved():
 
 
 @pytest.mark.parametrize(
+    "written",
+    ["L. 9999\u201199", "l. 9999-99", "L. 3121-27 et 9999-99", "L. 3121-27, 9999\u201099"],
+)
+def test_an_unretrieved_number_is_caught_however_it_is_written(written):
+    passages = [{"article_id": "A", "display_num": "L. 3121-27", "text": "La durée légale."}]
+    parsed = Parsed(False, f"Voir {written}.", [{"article_id": "A", "quote": "La durée légale"}])
+    (problem,) = verify_citations(parsed, passages)
+    assert "9999" in problem
+
+
+def test_dash_variants_are_the_same_character_in_quotes():
+    p = [{"article_id": "A", "text": "les jours mentionnés à l'article L. 3133-1 sont fériés"}]
+    assert verify_citations(cite("A", "l'article L. 3133\u20111 sont fériés"), p) == []
+
+
+@pytest.mark.parametrize("written", ["R. 1422-1", "R*1422-1", "r. 1422\u20111"])
+def test_a_starred_article_number_can_be_cited_with_or_without_its_star(written):
+    passages = [{"article_id": "A", "display_num": "R*1422-1", "text": "Le conseil siège."}]
+    parsed = Parsed(False, f"Voir {written}.", [{"article_id": "A", "quote": "Le conseil siège"}])
+    assert verify_citations(parsed, passages) == []
+
+
+@pytest.mark.parametrize(
     "raw",
     ["no json here", '{"refusal": "yes"}', '{"refusal": false, "citations": "x"}', "{broken"],
 )

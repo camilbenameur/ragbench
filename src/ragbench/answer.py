@@ -24,6 +24,7 @@ import html
 import json
 import re
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from .llm import LLM, Pricing, Usage
@@ -57,12 +58,29 @@ If the passages do not contain the answer, reply {"refusal": true, "answer": nul
 Never cite an id that is not in the provided passages."""
 
 _ID_RE = re.compile(r"\b(?:LEGIARTI|KALIARTI)\d{12}\b", re.IGNORECASE)
-# Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "D. 1234-5-6").
-_NUM_RE = re.compile(r"\b([LRD])\.?\s?(\d{4}-\d+(?:-\d+)*)\b")
+# Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "D. 1234-5-6", "R*1422-1").
+_NUMBER = r"(\d{4}-\d+(?:-\d+)*)\b"
+_NUM_RE = re.compile(r"\b([LRD])\.?\s?(?:\*\.?\s?)?" + _NUMBER, re.IGNORECASE)
+# The next number of a list, which does not repeat the letter ("L. 3121-27 et 3121-28").
+_NEXT_NUM_RE = re.compile(r"\s*(?:,|/|et\b|ou\b|à\b|ainsi que\b)\s*" + _NUMBER)
+# Hyphens and dashes that stand for "-" (U+2010 to U+2015, and the minus sign U+2212).
+_DASHES = dict.fromkeys([*range(0x2010, 0x2016), 0x2212], "-")
 
 
-def _num_key(letter: str, number: str) -> str:
-    return f"{letter.upper()}{number}"
+def _plain_dashes(s: str) -> str:
+    return s.translate(_DASHES)
+
+
+def _article_numbers(text: str) -> Iterator[tuple[str, str]]:
+    """(comparison key, number as written) for every Labour Code number in `text`."""
+    text = _plain_dashes(text)
+    for m in _NUM_RE.finditer(text):
+        letter = m.group(1).upper()
+        yield f"{letter}{m.group(2)}", m.group(0)
+        end = m.end()
+        while more := _NEXT_NUM_RE.match(text, end):
+            yield f"{letter}{more.group(1)}", f"{letter}. {more.group(1)}"
+            end = more.end()
 
 
 def neutralise(text: str, attribute: bool = False) -> str:
@@ -92,7 +110,7 @@ def build_prompt_from_passages(question: str, passages: list[dict]) -> tuple[str
 
 
 def _norm(s: str) -> str:
-    s = unicodedata.normalize("NFKC", s).casefold()
+    s = _plain_dashes(unicodedata.normalize("NFKC", s)).casefold()
     s = s.replace("’", "'").replace("‘", "'").replace(" ", " ")
     return " ".join(s.split())
 
@@ -157,13 +175,14 @@ def verify_citations(parsed: Parsed, passages: list[dict]) -> list[str]:
     # A number is allowed if it is a retrieved article's own number or is written in a retrieved
     # text (the Code is full of cross-references, and a faithful quote repeats them).
     retrieved_nums = {
-        _num_key(*m.groups())
+        key
         for p in passages
-        for m in _NUM_RE.finditer(f"{p.get('display_num') or ''} {p['text']}")
+        for text in (p.get("display_num") or "", p["text"])
+        for key, _ in _article_numbers(text)
     }
-    for m in _NUM_RE.finditer(parsed.answer or ""):
-        if _num_key(*m.groups()) not in retrieved_nums:
-            problems.append(f"answer text mentions article {m.group(0)}, which was not retrieved")
+    for key, written in _article_numbers(parsed.answer or ""):
+        if key not in retrieved_nums:
+            problems.append(f"answer text mentions article {written}, which was not retrieved")
     return problems
 
 
