@@ -66,6 +66,29 @@ def test_plain_table_uses_header_names():
     assert html_to_text(html) == "Niveau : A ; Salaire : 1 000"
 
 
+def test_rowspan_keeps_values_under_their_own_header():
+    # reduced from KALIARTI000047551139 (health insurance contributions)
+    html = (
+        "<table><tr><th></th><th>Garanties</th><th>Salarié + enfant (s)</th><th>Conjoint</th></tr>"
+        '<tr><td rowspan="2">Régime général</td><td>Base</td><td>52,00 €</td><td>45,50 €</td></tr>'
+        "<tr><td>Option 1</td><td>12,50 €</td><td>11,00 €</td></tr>"
+        '<tr><td rowspan="2">Régime local</td><td>Base</td><td>34,50 €</td><td>30,00 €</td></tr>'
+        "<tr><td>Option 1</td><td>12,50 €</td><td>11,00 €</td></tr></table>"
+    )
+    assert html_to_text(html).split("\n")[1] == (
+        "Régime général ; Garanties : Option 1 ; Salarié + enfant (s) : 12,50 € ; Conjoint : 11,00 €"
+    )
+    assert html_to_text(html).split("\n")[3].startswith("Régime local ; Garanties : Option 1 ;")
+
+
+def test_rowspan_in_a_later_column_is_carried_to_the_next_row():
+    html = (
+        "<table><tr><th>A</th><th>B</th></tr>"
+        '<tr><td>a1</td><td rowspan="2">commun</td></tr><tr><td>a2</td></tr></table>'
+    )
+    assert html_to_text(html) == "A : a1 ; B : commun\nA : a2 ; B : commun"
+
+
 def test_render_table_empty_and_header_only():
     assert render_table([]) == []
     assert render_table([["a", "b"]]) == ["a | b"]

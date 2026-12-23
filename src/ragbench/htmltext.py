@@ -24,30 +24,58 @@ class _Table:
         self.row: list[str] | None = None
         self.cell: list[str] | None = None
         self.colspan = 1
+        self.rowspan = 1
+        self.spans: dict[int, tuple[str, int]] = {}  # column -> (text, rows still to cover)
+        self.pending: dict[int, str] = {}  # columns of this row covered by a cell above
+        self.own_text = False  # a row made only of cells from above says nothing new
 
     def start_row(self) -> None:
         self.end_row()
         self.row = []
+        self.own_text = False
+        self.pending = {j: text for j, (text, _) in self.spans.items()}
+        self.spans = {j: (text, n - 1) for j, (text, n) in self.spans.items() if n > 1}
 
     def end_row(self) -> None:
         self.end_cell()
         if self.row is not None:
-            if any(c for c in self.row):
+            for j in sorted(self.pending):
+                if j >= len(self.row):
+                    self.row.extend([""] * (j - len(self.row)))
+                    self.row.append(self.pending[j])
+            if self.own_text:
                 self.rows.append(self.row)
             self.row = None
 
-    def start_cell(self, colspan: int) -> None:
+    def _fill_from_above(self) -> None:
+        while len(self.row) in self.pending:
+            self.row.append(self.pending.pop(len(self.row)))
+
+    def start_cell(self, colspan: int, rowspan: int) -> None:
         self.end_cell()
         if self.row is None:
-            self.row = []
+            self.start_row()
         self.cell = []
         self.colspan = max(1, min(colspan, 50))
+        self.rowspan = max(1, min(rowspan, 200))
 
     def end_cell(self) -> None:
         if self.cell is not None and self.row is not None:
             text = normalize_space(" ".join(self.cell))
+            self._fill_from_above()
+            if self.rowspan > 1:
+                for j in range(len(self.row), len(self.row) + self.colspan):
+                    self.spans[j] = (text, self.rowspan - 1)
             self.row.extend([text] * self.colspan)
+            self.own_text = self.own_text or bool(text)
         self.cell = None
+
+
+def _span(value: str | None) -> int:
+    try:
+        return int(value or 1)
+    except ValueError:
+        return 1
 
 
 class _Extractor(HTMLParser):
@@ -75,11 +103,7 @@ class _Extractor(HTMLParser):
                 if tag == "tr":
                     t.start_row()
                 elif tag in ("td", "th"):
-                    try:
-                        span = int(a.get("colspan") or 1)
-                    except ValueError:
-                        span = 1
-                    t.start_cell(span)
+                    t.start_cell(_span(a.get("colspan")), _span(a.get("rowspan")))
             if tag == "br" and t.cell is not None:
                 t.cell.append(" ")
         elif tag in BLOCK_TAGS:
@@ -150,7 +174,7 @@ def render_table(rows: list[list[str]]) -> list[str]:
                     if h[j]:
                         # "Position | 3.1" -> "Position 3.1"; the row label sits in column 0
                         parts.append(f"{h[0]} {h[j]}".strip() if h[0] else h[j])
-                descriptors.append(", ".join(parts))
+                descriptors.append(", ".join(dict.fromkeys(parts)))
             label = f"{group} / {r[0]}" if group and r[0] else (r[0] or group)
             line = "; ".join(descriptors)
             if label and line:
