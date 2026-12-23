@@ -1,4 +1,7 @@
-"""Three retrieval modes over the same passages table: lexical, vector, hybrid (RRF).
+"""Retrieval modes over the same passages table.
+
+A mode is one first-stage ranker (`lexical` = ts_rank, `bm25`, `vector`), or two of them fused with
+RRF (`hybrid`, `hybrid-bm25`).
 
 Every mode returns passages ranked best first. `to_articles` collapses passages to articles
 (first, i.e. best, passage per article wins), because questions are annotated with article ids.
@@ -37,11 +40,14 @@ class Mode:
     rankers: tuple[str, ...]
 
 
-# `lexical`, `vector` and `hybrid` are the modes of the published 2026-12-07 report.
+# `lexical`, `vector` and `hybrid` are the modes of the published 2026-12-07 report. A mode name has
+# no `+`: a query string would turn it into a space.
 MODES = {
     "lexical": Mode(("lexical",)),
     "vector": Mode(("vector",)),
     "hybrid": Mode(("lexical", "vector")),
+    "bm25": Mode(("bm25",)),
+    "hybrid-bm25": Mode(("bm25", "vector")),
 }
 
 
@@ -152,11 +158,15 @@ class Retriever:
         embedder: Embedder | None = None,
         rrf_k: int = DEFAULT_RRF_K,
         candidates: int = DEFAULT_CANDIDATES,
+        bm25_k1: float = DEFAULT_BM25_K1,
+        bm25_b: float = DEFAULT_BM25_B,
     ):
         self.conn = conn
         self.embedder = embedder
         self.rrf_k = rrf_k
         self.candidates = candidates
+        self.bm25_k1 = bm25_k1
+        self.bm25_b = bm25_b
 
     def _qvec(self, query: str) -> np.ndarray:
         if self.embedder is None:
@@ -167,6 +177,8 @@ class Retriever:
         """One first-stage ranking of `candidates` passages."""
         if ranker == "lexical":
             return lexical(self.conn, query, self.candidates)
+        if ranker == "bm25":
+            return bm25(self.conn, query, self.candidates, self.bm25_k1, self.bm25_b)
         if ranker == "vector":
             return vector(self.conn, self._qvec(query), self.candidates)
         raise ValueError(f"unknown ranker {ranker!r}")

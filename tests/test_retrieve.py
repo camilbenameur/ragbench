@@ -1,5 +1,6 @@
 import math
 from collections import Counter
+from itertools import combinations
 
 import pytest
 
@@ -150,6 +151,23 @@ def test_bm25_refuses_statistics_older_than_the_passages(indexed_conn):
     assert retrieve.bm25(indexed_conn, "préavis")
 
 
+def test_bm25_modes_use_the_bm25_ranking_and_its_parameters(indexed_conn):
+    q = "ingénieurs cadres coefficient congé"
+    r = Retriever(indexed_conn, None, bm25_k1=2.0, bm25_b=0.0)
+    assert r.search(q, "bm25") == retrieve.bm25(indexed_conn, q, k1=2.0, b=0.0)[:10]
+    assert r.search(q, "bm25") != retrieve.bm25(indexed_conn, q)[:10]
+
+
+def test_hybrid_bm25_fuses_bm25_with_the_vector_ranking(indexed_conn):
+    r = Retriever(
+        indexed_conn, _OtherTextEmbedder("sécurité santé employeur mesures nécessaires congé")
+    )
+    q = "ingénieurs cadres coefficient congé"
+    expected = rrf([retrieve.bm25(indexed_conn, q), r.rank(q, "vector")])
+    assert r.search(q, "hybrid-bm25") == expected[:10]
+    assert [h.passage_id for h in expected] != [h.passage_id for h in r.rank(q, "vector")]
+
+
 def test_hybrid_and_modes(indexed_conn):
     r = Retriever(indexed_conn, HashEmbedder())
     for mode in retrieve.MODES:
@@ -207,6 +225,7 @@ def test_evaluation_report_end_to_end(indexed_conn, tmp_path):
         qs, per_mode, {"embedding_model": "hash", "rrf_k": 60, "candidates": 100}, n_boot=200
     )
     assert rep["publishable"] is False and rep["n_unanswerable_excluded"] == 1
-    assert len(rep["paired_differences"]) == 3 * len(evaluate.METRIC_NAMES)
+    pairs = {(p["a"], p["b"]) for p in rep["paired_differences"]}
+    assert pairs == set(combinations(retrieve.MODES, 2))  # no mode is left out
     j, m = evaluate.write_report(rep, tmp_path, "t")
     assert j.exists() and "NOT PUBLISHABLE" in m.read_text()

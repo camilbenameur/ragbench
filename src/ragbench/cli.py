@@ -120,7 +120,13 @@ def _retriever(args, modes: Iterable[str] = ("hybrid",)):
             if args.fake_embedder
             else embed_mod.E5Embedder(threads=args.threads)
         )
-    return retrieve_mod.Retriever(db.connect(args.data), emb, rrf_k=args.rrf_k)
+    return retrieve_mod.Retriever(
+        db.connect(args.data),
+        emb,
+        rrf_k=args.rrf_k,
+        bm25_k1=args.bm25_k1,
+        bm25_b=args.bm25_b,
+    )
 
 
 def _print_hits(hits, n: int = 10) -> None:
@@ -227,6 +233,8 @@ def cmd_eval(args) -> int:
         "embedding_revision": getattr(r.embedder, "revision", None),
         "rrf_k": args.rrf_k,
         "candidates": r.candidates,
+        "bm25_k1": r.bm25_k1,
+        "bm25_b": r.bm25_b,
         "corpus": corpus,
         "questions_file": str(args.questions),
         "split_filter": args.split,
@@ -514,7 +522,9 @@ def main(argv: list[str] | None = None) -> int:
     q.set_defaults(func=cmd_parse)
 
     def retrieval_opts(sp):
-        sp.add_argument("--rrf-k", type=int, default=60)
+        sp.add_argument("--rrf-k", type=int, default=retrieve_mod.DEFAULT_RRF_K)
+        sp.add_argument("--bm25-k1", type=float, default=retrieve_mod.DEFAULT_BM25_K1)
+        sp.add_argument("--bm25-b", type=float, default=retrieve_mod.DEFAULT_BM25_B)
         sp.add_argument("--threads", type=int, default=None)
         sp.add_argument("--fake-embedder", action="store_true", help=argparse.SUPPRESS)
 
@@ -634,7 +644,7 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument(
         "--lexical-only",
         action="store_true",
-        help="load no embedding model: only /search?mode=lexical works, vector, hybrid and /ask answer 503",
+        help="load no embedding model: only /search with mode=lexical or bm25 works, the rest answers 503",
     )
     generation_opts(sv)
     sv.set_defaults(func=cmd_serve)

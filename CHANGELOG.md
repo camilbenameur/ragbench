@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Retrieval modes `bm25` (Okapi BM25 in SQL over the indexed lexemes, k1 = 1.2, b = 0.75) and
+  `hybrid-bm25` (BM25 and vector, fused with RRF). `ragbench index` builds the BM25 tables, and the
+  retrieval report records k1 and b. Nothing was tuned, and no result is published for these modes.
+
 ### Fixed
 - Lexical search stemmed the question twice (`salarié` became `salar`, which matches nothing), so
   some query words were lost. The committed reports of 2026-12-07 (retrieval and answers) were

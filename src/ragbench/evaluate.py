@@ -165,6 +165,7 @@ def render_markdown(r: dict) -> str:
         + (f" @ {r['embedding_revision'][:12]}" if r.get("embedding_revision") else "")
         + f"; RRF k = {r['rrf_k']}; "
         f"candidates per ranker = {r['candidates']}",
+        *([f"- BM25 k1 = {r['bm25_k1']}, b = {r['bm25_b']}"] if "bm25_k1" in r else []),
         f"- corpus lock: {r.get('corpus', 'n/a')}; code commit: {r['git_commit']}",
     ]
     if r.get("machine"):
@@ -189,7 +190,7 @@ def render_markdown(r: dict) -> str:
         )
     L += [
         "",
-        "Latency covers the whole query (query embedding included for vector and hybrid).",
+        "Latency covers the whole query (query embedding included for the vector and hybrid modes).",
         "",
     ]
     L += [

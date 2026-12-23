@@ -60,6 +60,12 @@ def test_modes_outside_the_published_three_are_paired_too():
     assert {(p["a"], p["b"]) for p in pairs} == {("vector", "another-mode")}
 
 
+def test_the_report_records_the_bm25_parameters():
+    meta = {"embedding_model": "x", "rrf_k": 60, "candidates": 100, "bm25_k1": 1.2, "bm25_b": 0.75}
+    rep = evaluate.build_report([q("llm-drafted", "test")], {"bm25": rows([1])}, meta, n_boot=50)
+    assert "BM25 k1 = 1.2, b = 0.75" in evaluate.render_markdown(rep)
+
+
 def q(author, split):
     return Question("x1", "une question ?", ["A"], True, author, split)
 

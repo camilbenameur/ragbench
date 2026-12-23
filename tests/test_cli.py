@@ -107,14 +107,23 @@ def test_generation_settings_record_the_server_and_never_a_key(monkeypatch):
 
 @pytest.mark.parametrize(
     "modes, embedder",
-    [(["lexical"], False), (["vector"], True), (["lexical", "hybrid"], True)],
+    [
+        (["lexical", "bm25"], False),
+        (["vector"], True),
+        (["lexical", "hybrid"], True),
+        (["hybrid-bm25"], True),
+    ],
 )
 def test_only_the_models_that_the_modes_need_are_loaded(monkeypatch, modes, embedder):
     from ragbench import db
 
     monkeypatch.setattr(db, "connect", lambda data: None)
-    a = argparse.Namespace(data=None, fake_embedder=True, threads=None, rrf_k=60)
-    assert (cli._retriever(a, modes).embedder is not None) == embedder
+    a = argparse.Namespace(
+        data=None, fake_embedder=True, threads=None, rrf_k=60, bm25_k1=1.5, bm25_b=0.5
+    )
+    r = cli._retriever(a, modes)
+    assert (r.embedder is not None) == embedder
+    assert (r.bm25_k1, r.bm25_b) == (1.5, 0.5)
 
 
 def test_an_unknown_mode_is_refused_before_any_model_is_loaded():
