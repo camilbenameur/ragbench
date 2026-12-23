@@ -197,7 +197,12 @@ def load_cache(passages_path: Path, cache_dir: Path) -> np.ndarray:
     """Return the merged embeddings, refusing a cache that belongs to another passages file."""
     meta_path = cache_dir / "meta.json"
     if not meta_path.exists():
-        raise FileNotFoundError(f"no embedding cache in {cache_dir}; run `ragbench embed`")
+        hint = "run `ragbench embed`"
+        shards = sorted(cache_dir.glob("shard-*-of-*.npy"), key=lambda p: p.stat().st_mtime)
+        if shards:
+            n = int(shards[-1].stem.rsplit("-", 1)[1])  # the layout of the latest run
+            hint = f"once all {n} shards are computed, run `ragbench embed --merge {n}`"
+        raise FileNotFoundError(f"no embedding cache in {cache_dir}; {hint}")
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     if meta["passages_sha256"] != file_sha256(passages_path):
         raise ValueError("embedding cache was built from a different passages.jsonl; re-embed")

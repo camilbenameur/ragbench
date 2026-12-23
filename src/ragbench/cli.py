@@ -91,6 +91,9 @@ def cmd_embed(args) -> int:
     t0 = time.perf_counter()
     out = embed_mod.embed_shard(_passages_path(args), _cache_dir(args), i, n, embedder)
     print(f"shard {i + 1}/{n} -> {out} in {time.perf_counter() - t0:.0f}s")
+    if n == 1:
+        out = embed_mod.merge_shards(_passages_path(args), _cache_dir(args), n)
+        print(f"merged 1 shard into {out}")
     return 0
 
 

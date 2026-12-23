@@ -64,7 +64,7 @@ Requirements: [uv](https://docs.astral.sh/uv/), Python 3.12 (`.python-version` m
 uv sync --extra embed --extra api --extra llm
 uv run ragbench fetch                    # ~35 MB, sha512-verified
 uv run ragbench parse
-uv run ragbench embed --shard 1/1 && uv run ragbench embed --merge 1   # CPU; shard with --shard i/n to split
+uv run ragbench embed                    # CPU; split with --shard i/n, then --merge n
 uv run ragbench index                    # embedded Postgres, or set DATABASE_URL (this drops and rebuilds `passages`)
 uv run ragbench search "durée légale du travail" --mode hybrid
 uv run pytest                            # no corpus or model needed; embedded Postgres, or TEST_DATABASE_URL

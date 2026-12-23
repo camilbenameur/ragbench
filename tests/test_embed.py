@@ -1,7 +1,9 @@
+import json
+
 import numpy as np
 import pytest
 
-from ragbench import embed
+from ragbench import cli, embed
 
 
 def test_shard_bounds_cover_everything_without_overlap():
@@ -22,8 +24,6 @@ def test_hash_embedder_is_unit_norm_and_shares_words():
 
 
 def test_shards_merge_and_cache_checks_the_source(tmp_path, passages):
-    import json
-
     p = tmp_path / "passages.jsonl"
     p.write_text("\n".join(json.dumps(x) for x in passages) + "\n")
     cache = tmp_path / "emb"
@@ -37,3 +37,25 @@ def test_shards_merge_and_cache_checks_the_source(tmp_path, passages):
     p.write_text(p.read_text() + "\n")  # passages file changed: cache must be refused
     with pytest.raises(ValueError, match="different passages"):
         embed.load_cache(p, cache)
+
+
+def _passages_file(data_dir, passages):
+    (data_dir / "processed").mkdir()
+    p = data_dir / "processed" / "passages.jsonl"
+    p.write_text("\n".join(json.dumps(x) for x in passages) + "\n")
+    return p
+
+
+def test_the_default_embed_leaves_a_usable_cache(tmp_path, passages, monkeypatch):
+    p = _passages_file(tmp_path, passages)
+    monkeypatch.setattr(embed, "E5Embedder", lambda threads=None: embed.HashEmbedder())
+    assert cli.main(["--data", str(tmp_path), "embed"]) == 0
+    assert embed.load_cache(p, tmp_path / "embeddings").shape[0] == len(passages)
+
+
+def test_unmerged_shards_are_reported_with_the_merge_command(tmp_path, passages):
+    p = _passages_file(tmp_path, passages)
+    for s in range(2):
+        embed.embed_shard(p, tmp_path / "embeddings", s, 2, embed.HashEmbedder())
+    with pytest.raises(FileNotFoundError, match="ragbench embed --merge 2"):
+        embed.load_cache(p, tmp_path / "embeddings")
