@@ -91,6 +91,7 @@ def test_the_embedded_postgres_stops_when_the_process_exits(tmp_path):
     assert not left_running
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="runs a bash script with a POSIX PATH")
 def test_install_tools_stops_on_anything_but_linux(tmp_path):
     fake = tmp_path / "bin"
     fake.mkdir()
