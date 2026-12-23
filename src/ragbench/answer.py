@@ -57,8 +57,10 @@ If the passages do not contain the answer, reply {"refusal": true, "answer": nul
 Never cite an id that is not in the provided passages."""
 
 _ID_RE = re.compile(r"\b(?:LEGIARTI|KALIARTI)\d{12}\b", re.IGNORECASE)
-# Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "D. 1234-5-6").
-_NUM_RE = re.compile(r"\b([LRD])\.?\s?(\d{4}-\d+(?:-\d+)*)\b")
+# Hyphens, dashes and the minus sign that a model may write instead of "-".
+_DASHES = str.maketrans(dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2212", "-"))
+# Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "d.  1234-5-6").
+_NUM_RE = re.compile(r"\b([LRD])\.?\s*(\d{4}-\d+(?:-\d+)*)\b", re.IGNORECASE)
 
 
 def _num_key(letter: str, number: str) -> str:
@@ -92,7 +94,7 @@ def build_prompt_from_passages(question: str, passages: list[dict]) -> tuple[str
 
 
 def _norm(s: str) -> str:
-    s = unicodedata.normalize("NFKC", s).casefold()
+    s = unicodedata.normalize("NFKC", s).casefold().translate(_DASHES)
     s = s.replace("’", "'").replace("‘", "'").replace(" ", " ")
     return " ".join(s.split())
 
@@ -159,9 +161,9 @@ def verify_citations(parsed: Parsed, passages: list[dict]) -> list[str]:
     retrieved_nums = {
         _num_key(*m.groups())
         for p in passages
-        for m in _NUM_RE.finditer(f"{p.get('display_num') or ''} {p['text']}")
+        for m in _NUM_RE.finditer(f"{p.get('display_num') or ''} {p['text']}".translate(_DASHES))
     }
-    for m in _NUM_RE.finditer(parsed.answer or ""):
+    for m in _NUM_RE.finditer((parsed.answer or "").translate(_DASHES)):
         if _num_key(*m.groups()) not in retrieved_nums:
             problems.append(f"answer text mentions article {m.group(0)}, which was not retrieved")
     return problems

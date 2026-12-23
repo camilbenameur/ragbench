@@ -12,7 +12,7 @@ ROOT = Path(__file__).parent.parent
 EVALS = ROOT / "evals"
 README = (ROOT / "README.md").read_text()
 RECORDED = EVALS / "recorded" / "test-gpt-oss-20b.jsonl"
-ANSWERS_REPORT = EVALS / "results" / "2026-12-07-202721-answers-test-gpt-oss-20b.json"
+ANSWERS_REPORT = EVALS / "results" / "2026-12-23-192226-answers-test-gpt-oss-20b.json"
 RETRIEVAL_REPORT = EVALS / "results" / "2026-12-07-184014-test.json"
 PASSAGES = ROOT / "data" / "processed" / "passages.jsonl"
 
@@ -21,18 +21,17 @@ def test_replaying_the_recorded_answers_gives_the_published_figures():
     res = ae.score_records(ae.read_records(RECORDED), min_evidence=0.87)
     a, u = res["answerable"], res["unanswerable"]
     assert (res["n_answerable"], res["n_unanswerable"]) == (45, 15)
-    assert a["answered"]["k"] == 28
-    assert a["answered_and_cites_expected"]["k"] == 24
+    assert a["answered"]["k"] == 29
+    assert a["answered_and_cites_expected"]["k"] == 25
     by_status = [p["status"] for p in res["per_question"] if p["answerable"]]
     assert by_status.count("refused_no_evidence") == 5 and by_status.count("refused_by_model") == 3
     assert a["false_refusal"]["k"] == 8
-    assert a["citation_check_failed"]["k"] == 9
+    assert a["citation_check_failed"]["k"] == 8
     assert u["correct_refusal"]["k"] == 15 and u["correct_refusal"]["n"] == 15
     for text in (
-        "28 of 45",
-        "24 of 45",
+        "29 of 45",
+        "25 of 45",
         "8 of 45",
-        "9 of 45",
         "15 of 15",
         "5 by the evidence gate, 3 by the model",
     ):

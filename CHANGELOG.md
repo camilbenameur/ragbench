@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+- The citation checker now reads article numbers typed with a Unicode hyphen or dash, a lowercase letter or
+  extra spaces. Replaying the recorded gpt-oss-20b answers: 29 of 45 answered (was 28), 25 citing an expected
+  article (was 24), 8 withheld (was 9).
+
 ## [0.1.0]
 
 First tagged version.
