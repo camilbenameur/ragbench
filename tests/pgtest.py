@@ -50,7 +50,7 @@ def open_test_db(data_dir: Path, env: Mapping[str, str] = os.environ):
             raise
         pytest.skip("pgserver is not installed and TEST_DATABASE_URL is not set")
     try:
-        return db.connect(data_dir, url=db.embedded_url(data_dir))
+        return db.connect(data_dir, url=db.embedded_url(data_dir, cleanup_mode="stop"))
     except Exception as e:  # embedded Postgres unavailable on this machine
         if in_ci:
             raise

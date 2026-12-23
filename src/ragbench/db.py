@@ -44,7 +44,9 @@ CREATE INDEX passages_article_idx ON passages (article_id);
 CREATE INDEX passages_display_num_idx ON passages (display_num);
 """
 
-_server = None  # keeps the embedded server alive for the life of the process
+# Handle on the embedded server. With cleanup_mode None the server outlives the process, so that the
+# next command reuses it; the README says how to stop it.
+_server = None
 
 
 def database_url(data_dir: Path) -> str:
@@ -54,13 +56,17 @@ def database_url(data_dir: Path) -> str:
     return embedded_url(data_dir)
 
 
-def embedded_url(data_dir: Path) -> str:
-    """URI of the embedded Postgres in `data_dir/pgdata`, whatever `DATABASE_URL` says."""
+def embedded_url(data_dir: Path, cleanup_mode: str | None = None) -> str:
+    """URI of the embedded Postgres in `data_dir/pgdata`, whatever `DATABASE_URL` says.
+
+    `cleanup_mode="stop"` stops the server at exit if no other process uses it. Only the first call
+    of a process decides.
+    """
     global _server
     if _server is None:
         import pgserver
 
-        _server = pgserver.get_server(Path(data_dir) / "pgdata", cleanup_mode=None)
+        _server = pgserver.get_server(Path(data_dir) / "pgdata", cleanup_mode=cleanup_mode)
     return _server.get_uri()
 
 
