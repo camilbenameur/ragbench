@@ -17,6 +17,7 @@ import json
 import math
 import os
 import re
+import time
 from dataclasses import dataclass, replace
 from typing import Protocol
 from urllib.parse import urlsplit, urlunsplit
@@ -123,7 +124,8 @@ class CostGuard:
 
 class GuardedLLM:
     """A call that fails after it may have reached the model, or whose answer carries no usage,
-    is charged its worst case. Only failures marked by `_not_billed` are free."""
+    is charged its worst case. Only failures marked by `_not_billed` are free. A 5xx that the
+    client retries is charged like any other, and the cap is checked again before the retry."""
 
     def __init__(self, inner: LLM, guard: CostGuard):
         self.inner = inner
@@ -146,6 +148,17 @@ class GuardedLLM:
             limit,
         )
         self.guard.check(worst.input_tokens, worst.output_tokens)
+        retried = []
+
+        def before_retry_of_a_server_error() -> None:
+            retried.append(self.guard.add(worst))
+            try:
+                self.guard.check(worst.input_tokens, worst.output_tokens)
+            except BudgetExceeded as e:
+                raise _not_billed(e)  # that attempt is already counted
+
+        if hasattr(self.inner, "on_server_error"):
+            self.inner.on_server_error = before_retry_of_a_server_error
         try:
             res = self.inner.complete(system, user, max_tokens)
         except Exception as e:
@@ -154,7 +167,7 @@ class GuardedLLM:
             raise
         if priced and not res.usage_reported:
             res = replace(res, usage=worst)
-        self.last_cost = self.guard.add(res.usage)
+        self.last_cost = sum(retried) + self.guard.add(res.usage)
         return res
 
 
@@ -194,6 +207,8 @@ class OpenAICompatLLM:
     The key is read from the environment variable `api_key_env` and is optional: local servers
     need none. `extra_body` is merged into the request (for example
     `{"chat_template_kwargs": {"reasoning_effort": "low"}}` for gpt-oss on llama.cpp).
+    A 429, a 5xx or a failed connection is retried after each of `retry_delays` seconds; a read
+    timeout is not, the server may be working on (and billing) that call.
     Tests inject an `httpx.Client` with a mock transport, so no request leaves the process.
     """
 
@@ -206,6 +221,7 @@ class OpenAICompatLLM:
         timeout: float = 120.0,
         extra_body: dict | None = None,
         client=None,
+        retry_delays: tuple[float, ...] = (2.0, 8.0),
     ):
         if client is None:
             try:
@@ -214,6 +230,8 @@ class OpenAICompatLLM:
                 raise RuntimeError("install the 'llm' extra: uv sync --extra llm") from e
             client = httpx.Client(timeout=timeout)
         self.client = client
+        self.retry_delays = retry_delays
+        self.on_server_error = None  # set by the cost guard
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.public_url = public_url(base_url).rstrip("/") + "/chat/completions"
         self.model = model
@@ -234,6 +252,22 @@ class OpenAICompatLLM:
             return None
         return max(limits) * n
 
+    def _post(self, body: dict, headers: dict):
+        import httpx
+
+        for delay in (*self.retry_delays, None):
+            try:
+                r = self.client.post(self.url, json=body, headers=headers)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                if delay is None:
+                    raise
+            else:
+                if delay is None or not (r.status_code == 429 or r.status_code >= 500):
+                    return r
+                if r.status_code >= 500 and self.on_server_error:
+                    self.on_server_error()
+            time.sleep(delay)
+
     def complete(self, system: str, user: str, max_tokens: int) -> LLMResult:
         body = {
             "model": self.model,
@@ -249,7 +283,7 @@ class OpenAICompatLLM:
         import httpx
 
         try:
-            r = self.client.post(self.url, json=body, headers=headers)
+            r = self._post(body, headers)
         except (
             httpx.ConnectError,
             httpx.ConnectTimeout,

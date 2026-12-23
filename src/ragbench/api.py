@@ -3,7 +3,7 @@
 One database connection and one embedding model are shared by all requests and used under a
 lock, so requests are served one at a time. That is enough for a demo and keeps the code simple;
 it is not a throughput design. A connection that was lost (the database restarted) is replaced
-before the next request that needs it; the request that discovers the loss still fails.
+before the next request that needs it; the request that discovers the loss answers 503.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from collections.abc import Callable
 
 import psycopg
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import __version__
@@ -43,6 +44,11 @@ def create_app(
         """Call with the lock held. psycopg marks a connection closed once it has failed."""
         if connect and retriever.conn.closed:
             retriever.conn = connect()
+
+    @app.exception_handler(psycopg.OperationalError)
+    def database_error(request, exc):
+        detail = f"database unavailable: {type(exc).__name__}"
+        return JSONResponse({"detail": detail}, status_code=503)
 
     @app.get("/healthz")
     def healthz():

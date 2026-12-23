@@ -84,6 +84,7 @@ def _llm(handler, **kw):
     from ragbench.llm import OpenAICompatLLM
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
+    kw.setdefault("retry_delays", (0, 0))
     return OpenAICompatLLM("http://127.0.0.1:18080/v1/", "some-model", client=client, **kw)
 
 
@@ -293,7 +294,8 @@ def test_error_messages_do_not_carry_the_password_of_the_url():
 
 
 def _capped(handler, max_usd=10.0):
-    return GuardedLLM(_llm(handler), CostGuard(max_usd, Pricing(1000.0, 1000.0)))
+    llm = _llm(handler, retry_delays=())  # one attempt per call: retries are tested below
+    return GuardedLLM(llm, CostGuard(max_usd, Pricing(1000.0, 1000.0)))
 
 
 def _raises(exc):
@@ -366,3 +368,109 @@ def test_timeouts_alone_reach_the_cap():
     with pytest.raises(BudgetExceeded):
         g.complete("", "hello", 100)
     assert len(sent) == 2
+
+
+PER_KTOKEN = Pricing(1000.0, 1000.0)  # 1 USD per 1000 tokens
+PROMPT = "x" * 300  # 100 tokens for the guard: with max_tokens=500 the worst case is 0.6 USD
+
+
+@pytest.mark.parametrize("field", ["max_tokens", "max_completion_tokens"])
+def test_guard_counts_a_larger_output_limit_set_in_extra_body(field):
+    import httpx
+
+    sent = []
+
+    def handler(request):
+        sent.append(request)
+        return httpx.Response(200, json=_reply("x"))
+
+    g = GuardedLLM(_llm(handler, extra_body={field: 20000}), CostGuard(1.0, PER_KTOKEN))
+    with pytest.raises(BudgetExceeded):
+        g.complete("", PROMPT, 500)
+    assert sent == []
+
+
+def test_guard_charges_the_worst_case_when_the_call_raises():
+    import httpx
+
+    def handler(request):
+        raise httpx.ReadTimeout("slow", request=request)
+
+    g = GuardedLLM(_llm(handler), CostGuard(1.0, PER_KTOKEN))
+    with pytest.raises(httpx.ReadTimeout):
+        g.complete("", PROMPT, 500)
+    assert g.guard.spent == pytest.approx(0.6)
+    with pytest.raises(BudgetExceeded):
+        g.complete("", PROMPT, 500)
+
+
+def test_guard_charges_the_worst_case_when_no_usage_is_reported():
+    import httpx
+
+    body = {"choices": [{"message": {"content": "x"}}]}
+    g = GuardedLLM(_llm(lambda r: httpx.Response(200, json=body)), CostGuard(1.0, PER_KTOKEN))
+    g.complete("", PROMPT, 500)
+    assert g.guard.spent == pytest.approx(0.6) and g.last_cost == pytest.approx(0.6)
+
+
+def _scripted(*steps):
+    """A server that plays `steps` (status codes or httpx error names), then repeats the last one."""
+    import httpx
+
+    seen = []
+
+    def handler(request):
+        step = steps[min(len(seen), len(steps) - 1)]
+        seen.append(step)
+        if isinstance(step, str):
+            raise getattr(httpx, step)("boom", request=request)
+        return httpx.Response(step, json=_reply("ok") if step == 200 else {})
+
+    return handler, seen
+
+
+@pytest.mark.parametrize("first", [429, 503, "ConnectError", "ConnectTimeout"])
+def test_a_transient_failure_is_retried(first):
+    handler, seen = _scripted(first, 200)
+    assert _llm(handler).complete("s", "u", 5).text == "ok"
+    assert seen == [first, 200]
+
+
+def test_retries_are_bounded_and_wait_between_attempts(monkeypatch):
+    slept = []
+    monkeypatch.setattr("ragbench.llm.time.sleep", slept.append)
+    handler, seen = _scripted(503)
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        _llm(handler, retry_delays=(1, 3)).complete("s", "u", 5)
+    assert len(seen) == 3 and slept == [1, 3]
+
+
+@pytest.mark.parametrize("failure", [400, "ReadTimeout"])
+def test_a_client_error_or_a_read_timeout_is_not_retried(failure):
+    import httpx
+
+    handler, seen = _scripted(failure)
+    with pytest.raises((RuntimeError, httpx.ReadTimeout)):
+        _llm(handler).complete("s", "u", 5)
+    assert seen == [failure]
+
+
+@pytest.mark.parametrize("second, spent", [(200, 0.6 + 0.017), (503, 1.8)])
+def test_each_retried_server_error_counts_against_the_cap(second, spent):
+    handler, seen = _scripted(503, second)
+    g = GuardedLLM(_llm(handler), CostGuard(10.0, PER_KTOKEN))
+    if second == 200:
+        g.complete("", PROMPT, 500)
+        assert g.last_cost == pytest.approx(g.guard.spent)
+    else:
+        with pytest.raises(RuntimeError, match="HTTP 503"):
+            g.complete("", PROMPT, 500)
+    assert g.guard.spent == pytest.approx(spent)
+
+
+def test_the_cap_stops_the_retries_of_a_server_error():
+    handler, seen = _scripted(503)
+    g = GuardedLLM(_llm(handler), CostGuard(1.0, PER_KTOKEN))  # one worst case of 0.6 fits, not two
+    with pytest.raises(BudgetExceeded):
+        g.complete("", PROMPT, 500)
+    assert seen == [503] and g.guard.spent == pytest.approx(0.6)
