@@ -29,8 +29,11 @@ def test_a_failed_resource_check_fails_the_integration_tests_in_ci(monkeypatch):
     spec.loader.exec_module(floci)
     monkeypatch.setenv("CI", "true")
     floci.require_resources({"ok": True})
-    with pytest.raises(pytest.fail.Exception, match="not available"):
+    # both outcomes are caught: a skip let through `pytest.raises` would skip this test, not fail it
+    outcomes = (pytest.fail.Exception, pytest.skip.Exception)
+    with pytest.raises(outcomes, match="not available") as caught:
         floci.require_resources({"ok": False})
+    assert caught.type is pytest.fail.Exception
     monkeypatch.delenv("CI")
     with pytest.raises(pytest.skip.Exception, match="not available"):
         floci.require_resources({"ok": False})
