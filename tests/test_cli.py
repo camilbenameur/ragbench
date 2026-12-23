@@ -1,4 +1,5 @@
 import argparse
+import logging
 
 import pytest
 
@@ -122,3 +123,26 @@ def test_generation_settings_drop_credentials_from_the_url_and_the_extra_body():
     assert s["base_url"] == "https://proxy.example:8443/v1"
     assert s["extra_body"]["max_tokens"] == 900
     assert "S3cret" not in str(s)
+
+
+@pytest.mark.parametrize("flags, logged", [([], False), (["--log-text"], True)])
+def test_the_access_log_keeps_the_question_only_with_log_text(flags, logged, monkeypatch, capsys):
+    uvicorn = pytest.importorskip("uvicorn")
+    pytest.importorskip("fastapi")
+    access = logging.getLogger("uvicorn.access")
+
+    def one_request(app, **kw):
+        uvicorn.Config(app, **kw)  # applies uvicorn's logging configuration, as `run` does
+        line = '%s - "%s %s HTTP/%s" %d'
+        access.info(line, "127.0.0.1:5", "GET", "/search?q=mon+licenciement", "1.1", 200)
+
+    monkeypatch.setattr(uvicorn, "run", one_request)
+    monkeypatch.setattr(cli, "_retriever", lambda a: None)
+    before = list(access.filters)
+    try:
+        assert cli.main(["serve", *flags]) == 0
+        out = capsys.readouterr().out
+        assert "GET /search" in out and ("licenciement" in out) is logged
+    finally:
+        access.filters[:] = before
+        access.handlers[:] = []

@@ -17,6 +17,8 @@ All notable changes to this project are documented here. The format follows
   snapshot holds, so a manifest cannot write outside the destination directory.
 - Credentials in `--base-url` (user info, query) and `api_key` or `authorization` in `--extra-body` are no
   longer written to records, reports or error messages.
+- `serve` no longer writes the query string of `/search` (the question) to the access log unless `--log-text`
+  is set.
 
 ## [0.1.0]
 

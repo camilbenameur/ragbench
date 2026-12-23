@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import statistics
 import sys
 import time
@@ -453,6 +454,13 @@ def cmd_answer_eval(args) -> int:
     return 0
 
 
+def _drop_query_string(record: logging.LogRecord) -> bool:
+    """Filter for uvicorn's access log: the query string of `/search?q=...` is the question."""
+    client, method, path, *rest = record.args
+    record.args = (client, method, path.partition("?")[0], *rest)
+    return True
+
+
 def cmd_serve(args) -> int:
     import uvicorn
 
@@ -460,6 +468,8 @@ def cmd_serve(args) -> int:
 
     llm, pricing = _make_llm(args)
     app = create_app(_retriever(args), llm, _ask_config(args, pricing), _sink(args))
+    if not args.log_text:
+        logging.getLogger("uvicorn.access").addFilter(_drop_query_string)
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
