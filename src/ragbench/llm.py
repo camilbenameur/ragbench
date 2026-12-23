@@ -72,7 +72,8 @@ class CostGuard:
 
     Worst case = estimated prompt tokens at the input price + `max_tokens` at the output price.
     The prompt estimate is deliberately pessimistic (`GUARD_CHARS_PER_TOKEN`, French text and legal
-    vocabulary tokenise worse than 4 chars/token); `spent` is updated with the provider's real usage.
+    vocabulary tokenise worse than 4 chars/token); `spent` is updated with the provider's real usage,
+    or with the worst case when the call raised or reported no usage.
     """
 
     def __init__(self, max_usd: float, pricing: Pricing):
@@ -104,13 +105,23 @@ class GuardedLLM:
         self.last_cost = 0.0
 
     def complete(self, system: str, user: str, max_tokens: int) -> LLMResult:
-        self.guard.check(
+        # `extra_body` is merged over the request, so it can raise the output limit
+        extra = getattr(self.inner, "extra_body", {})
+        raised = [extra.get(k) for k in ("max_tokens", "max_completion_tokens")]
+        worst = Usage(
             estimate_tokens(system, GUARD_CHARS_PER_TOKEN)
             + estimate_tokens(user, GUARD_CHARS_PER_TOKEN),
-            max_tokens,
+            int(max([max_tokens, *(n for n in raised if isinstance(n, int | float))])),
         )
-        res = self.inner.complete(system, user, max_tokens)
-        self.last_cost = self.guard.add(res.usage)
+        self.guard.check(worst.input_tokens, worst.output_tokens)
+        try:
+            res = self.inner.complete(system, user, max_tokens)
+        except Exception:
+            # a call that failed here (read timeout, unreadable reply) may still be billed
+            self.last_cost = self.guard.add(worst)
+            raise
+        reported = res.usage.input_tokens or res.usage.output_tokens
+        self.last_cost = self.guard.add(res.usage if reported else worst)
         return res
 
 

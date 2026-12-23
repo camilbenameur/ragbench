@@ -168,3 +168,46 @@ def test_openai_compat_behind_the_cost_guard_uses_real_usage():
 def test_guard_estimate_is_more_pessimistic_than_the_plain_estimate():
     text = "x" * 300
     assert estimate_tokens(text, 3) > estimate_tokens(text)
+
+
+PER_KTOKEN = Pricing(1000.0, 1000.0)  # 1 USD per 1000 tokens
+PROMPT = "x" * 300  # 100 tokens for the guard: with max_tokens=500 the worst case is 0.6 USD
+
+
+@pytest.mark.parametrize("field", ["max_tokens", "max_completion_tokens"])
+def test_guard_counts_a_larger_output_limit_set_in_extra_body(field):
+    import httpx
+
+    sent = []
+
+    def handler(request):
+        sent.append(request)
+        return httpx.Response(200, json=_reply("x"))
+
+    g = GuardedLLM(_llm(handler, extra_body={field: 20000}), CostGuard(1.0, PER_KTOKEN))
+    with pytest.raises(BudgetExceeded):
+        g.complete("", PROMPT, 500)
+    assert sent == []
+
+
+def test_guard_charges_the_worst_case_when_the_call_raises():
+    import httpx
+
+    def handler(request):
+        raise httpx.ReadTimeout("slow", request=request)
+
+    g = GuardedLLM(_llm(handler), CostGuard(1.0, PER_KTOKEN))
+    with pytest.raises(httpx.ReadTimeout):
+        g.complete("", PROMPT, 500)
+    assert g.guard.spent == pytest.approx(0.6)
+    with pytest.raises(BudgetExceeded):
+        g.complete("", PROMPT, 500)
+
+
+def test_guard_charges_the_worst_case_when_no_usage_is_reported():
+    import httpx
+
+    body = {"choices": [{"message": {"content": "x"}}]}
+    g = GuardedLLM(_llm(lambda r: httpx.Response(200, json=body)), CostGuard(1.0, PER_KTOKEN))
+    g.complete("", PROMPT, 500)
+    assert g.guard.spent == pytest.approx(0.6) and g.last_cost == pytest.approx(0.6)
