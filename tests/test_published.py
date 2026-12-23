@@ -33,6 +33,7 @@ def test_replaying_the_recorded_answers_gives_the_published_figures():
         "25 of 45",
         "refused (5 by the evidence gate, 3 by the model) | 8 of 45",
         "withheld by the citation checker | 8 of 45",
+        "16 answerable questions without an answer",
         "15 of 15",
         "5 by the evidence gate, 3 by the model",
     ):
@@ -67,6 +68,21 @@ def test_the_published_question_files_are_valid_and_do_not_overlap():
     assert not {q.question for q in test} & {q.question for q in dev}
     expected = lambda qs: {i for q in qs for i in q.expected_ids}  # noqa: E731
     assert not expected(test) & expected(dev)  # the threshold was read off dev only
+
+
+def test_every_replaced_target_is_declared_and_counted():
+    drawn = json.loads((EVALS / "targets.json").read_text())["targets"]
+    candidates = {"test-" + t["slot"]: t["candidates"] for t in drawn}
+    replaced = 0
+    for q in qm.load(EVALS / "questions.jsonl"):
+        if not q.answerable:
+            continue
+        order = candidates[q.id]
+        used = next(i for i, c in enumerate(order) if c in q.expected_ids)
+        replaced += used > 0
+        assert ("Replaced target" in q.notes) == (used > 0), q.id
+        assert all(c in q.notes for c in order[:used]), q.id
+    assert f"the {replaced} replacements" in (EVALS / "README.md").read_text()
 
 
 @pytest.mark.skipif(not PASSAGES.exists(), reason="needs `ragbench parse` (the corpus)")

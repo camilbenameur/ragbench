@@ -72,6 +72,33 @@ def test_paid_prices_need_the_opt_in_and_a_cap(over, provider):
     assert provider.calls == 0
 
 
+def test_a_cap_without_any_price_is_refused(provider):
+    with pytest.raises(SystemExit, match="--price-in"):
+        cli._make_llm(args(max_usd=0.01, accept_paid_calls=True))
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        '{"max_tokens": 2e4}',
+        '{"max_tokens": "20000"}',
+        '{"max_tokens": null}',
+        '{"max_tokens": -1}',
+        '{"max_completion_tokens": 2e4}',
+        '{"n": 40.0}',
+    ],
+)
+def test_a_cap_refuses_an_output_limit_it_cannot_count(extra, provider):
+    paid = {"price_in": 1.0, "price_out": 1.0, "max_usd": 1.0, "accept_paid_calls": True}
+    with pytest.raises(SystemExit, match="--max-usd cannot bound"):
+        cli._make_llm(args(**paid, extra_body=extra))
+
+
+def test_a_cap_accepts_a_null_max_tokens_replaced_by_max_completion_tokens(provider):
+    paid = {"price_in": 1.0, "price_out": 1.0, "max_usd": 1.0, "accept_paid_calls": True}
+    cli._make_llm(args(**paid, extra_body='{"max_tokens": null, "max_completion_tokens": 500}'))
+
+
 def test_the_cap_reaches_the_guard_and_blocks_the_call_before_it_is_made(provider):
     model, _ = cli._make_llm(
         args(price_in=1000.0, price_out=1000.0, max_usd=0.001, accept_paid_calls=True)

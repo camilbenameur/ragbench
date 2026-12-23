@@ -474,3 +474,46 @@ def test_the_cap_stops_the_retries_of_a_server_error():
     with pytest.raises(BudgetExceeded):
         g.complete("", PROMPT, 500)
     assert seen == [503] and g.guard.spent == pytest.approx(0.6)
+
+
+@pytest.mark.parametrize(
+    "extra", [{"max_tokens": 20000}, {"max_completion_tokens": 20000}, {"n": 40}]
+)
+def test_guard_counts_the_output_limit_that_extra_body_really_sends(extra):
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json=_reply("x"))
+
+    # 700 output tokens at 10 USD per million is 0.007 USD, under the cap; 20000 is not.
+    g = GuardedLLM(_llm(handler, extra_body=extra), CostGuard(0.02, Pricing(10.0, 10.0)))
+    with pytest.raises(BudgetExceeded):
+        g.complete("s", "u", 700)
+    assert calls == []
+
+
+def test_guard_charges_the_worst_case_when_the_response_has_no_usage():
+    import httpx
+
+    reply = {"choices": [{"message": {"content": "x"}}]}
+    g = GuardedLLM(
+        _llm(lambda r: httpx.Response(200, json=reply)), CostGuard(10.0, Pricing(1000.0, 1000.0))
+    )
+    g.complete("", "x" * 300, 100)  # 100 prompt tokens estimated + 100 of output
+    assert g.guard.spent == pytest.approx(0.2)
+    assert g.last_cost == pytest.approx(0.2)
+
+
+def test_guard_charges_the_worst_case_when_the_request_times_out():
+    import httpx
+
+    def handler(request):
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    g = GuardedLLM(_llm(handler), CostGuard(10.0, Pricing(1000.0, 1000.0)))
+    with pytest.raises(httpx.ReadTimeout, match="timed out"):
+        g.complete("", "x" * 300, 100)
+    assert g.guard.spent == pytest.approx(0.2)

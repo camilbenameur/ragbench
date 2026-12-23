@@ -1,3 +1,5 @@
+import json
+import tomllib
 from pathlib import Path
 
 import psycopg
@@ -5,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.conninfo import make_conninfo
 
+import ragbench
 from ragbench import api, cli, db
 from ragbench.answer import AskConfig
 from ragbench.api import create_app
@@ -188,3 +191,24 @@ def test_a_cut_database_connection_answers_503_then_is_reopened(indexed_conn, tm
             assert send().status_code == 200
     finally:
         r.conn.close()
+
+
+def test_the_package_and_the_api_report_the_released_version():
+    pyproject = Path(__file__).parent.parent / "pyproject.toml"
+    released = tomllib.loads(pyproject.read_text())["project"]["version"]
+    assert ragbench.__version__ == released
+    assert create_app(None, StubLLM()).version == released
+
+
+@pytest.mark.parametrize("log_text", [False, True])
+def test_search_logs_the_fingerprint_and_the_text_only_on_request(indexed_conn, tmp_path, log_text):
+    path = tmp_path / "s.jsonl"
+    sink = StructuredLog(path, log_text=log_text)
+    c = TestClient(create_app(Retriever(indexed_conn, None), StubLLM(), sink=sink))
+    assert c.get("/search", params={"q": "durée légale", "mode": "lexical"}).status_code == 200
+    assert c.get("/search", params={"q": "durée légale", "mode": "vector"}).status_code == 503
+    ok, failed = [json.loads(line) for line in path.read_text().splitlines()]
+    for line in (ok, failed):
+        assert line["question_len"] == 12 and len(line["question_sha256"]) == 12
+        assert line.get("question") == ("durée légale" if log_text else None)
+    assert "error" not in ok and failed["error"] == "NoEmbedder"
