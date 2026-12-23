@@ -1,4 +1,5 @@
 import pytest
+from psycopg.conninfo import make_conninfo
 
 from pgtest import open_test_db, refuse_foreign_passages
 from ragbench import db
@@ -62,3 +63,15 @@ def indexed_conn(tmp_path_factory):
     db.build_index(conn, passages, emb)
     yield conn
     conn.close()
+
+
+@pytest.fixture
+def fresh_db(indexed_conn):
+    """URL of an empty database of its own, for tests that rebuild the index."""
+    name = "ragbench_fresh"
+    drop = f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"
+    indexed_conn.execute(drop)
+    indexed_conn.execute(f"CREATE DATABASE {name}")
+    info = indexed_conn.info
+    yield make_conninfo(info.dsn, dbname=name, password=info.password)
+    indexed_conn.execute(drop)

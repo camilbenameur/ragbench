@@ -4,6 +4,7 @@ real AWS; `tests/integration` runs the same operations against Floci after `terr
 import io
 import json
 import threading
+import time
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -198,6 +199,56 @@ def test_a_failed_task_is_not_deleted(cfg, cloud):
     assert stats == {"done": 0, "failed": 1}
     d = aws.queue_depths(cfg, sqs=sqs)
     assert d["queue"]["visible"] + d["queue"]["in_flight"] == 1  # still there, delayed
+
+
+def test_a_long_task_is_not_delivered_to_a_second_worker(cfg, cloud):
+    sqs = cloud["sqs"]
+    url = aws.queue_url(cfg, sqs=sqs)
+    sqs.set_queue_attributes(QueueUrl=url, Attributes={"VisibilityTimeout": "2"})
+    sqs.send_message(QueueUrl=url, MessageBody=json.dumps(aws.embed_task("p", 0, 1, "hash")))
+    redelivered = []
+
+    def slow(_task):
+        time.sleep(3)  # longer than the visibility timeout
+        redelivered.extend(sqs.receive_message(QueueUrl=url).get("Messages", []))
+
+    stats = aws.run_worker(
+        cfg, slow, sqs=sqs, wait_s=0, visibility_s=2, max_tasks=1, log=lambda _m: None
+    )
+    assert redelivered == []
+    assert stats == {"done": 1, "failed": 0}
+
+
+class Stale:
+    """An SQS client whose receipt handle has expired: every write on the message is refused."""
+
+    def __init__(self, sqs):
+        self.sqs = sqs
+
+    def __getattr__(self, name):
+        return getattr(self.sqs, name)
+
+    def _refuse(self, **_kw):
+        raise RuntimeError("ReceiptHandleIsInvalid")
+
+    delete_message = change_message_visibility = _refuse
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_stale_receipt_handle_does_not_stop_the_worker(cfg, cloud, fails):
+    sqs = cloud["sqs"]
+    url = aws.queue_url(cfg, sqs=sqs)
+    for i in range(2):
+        sqs.send_message(QueueUrl=url, MessageBody=json.dumps(aws.embed_task("p", i, 2, "hash")))
+
+    def handler(_task):
+        if fails:
+            raise ValueError("boom")
+
+    logs: list[str] = []
+    stats = aws.run_worker(cfg, handler, sqs=Stale(sqs), wait_s=0, max_tasks=2, log=logs.append)
+    assert stats == ({"done": 0, "failed": 2} if fails else {"done": 2, "failed": 0})
+    assert any("ReceiptHandleIsInvalid" in line for line in logs)
 
 
 def test_parse_task_requires_version_and_name():

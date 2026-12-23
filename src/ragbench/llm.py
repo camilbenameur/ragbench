@@ -50,8 +50,12 @@ class LLMResult:
     usage_reported: bool = True  # False: the server sent no token counts, `usage` is zero
 
 
-class UnmeteredCall(RuntimeError):
-    """The request was sent and no usage can be read: the provider may still bill it."""
+def _not_billed(e: Exception) -> Exception:
+    """Mark a request that was never sent or was refused: the provider has nothing to charge for.
+
+    A mark rather than a type of its own, so that callers and logs still see what went wrong."""
+    e.not_billed = True
+    return e
 
 
 class LLM(Protocol):
@@ -87,7 +91,7 @@ class CostGuard:
     sent (`extra_body` can override `max_tokens`) at the output price.
     The prompt estimate is deliberately pessimistic (`GUARD_CHARS_PER_TOKEN`, French text and legal
     vocabulary tokenise worse than 4 chars/token); `spent` is updated with the provider's real usage,
-    or with the worst case when the reply carries none.
+    or with that worst case when the usage is unknown (see `GuardedLLM`).
     """
 
     def __init__(self, max_usd: float, pricing: Pricing):
@@ -118,6 +122,9 @@ class CostGuard:
 
 
 class GuardedLLM:
+    """A call that fails after it may have reached the model, or whose answer carries no usage,
+    is charged its worst case. Only failures marked by `_not_billed` are free."""
+
     def __init__(self, inner: LLM, guard: CostGuard):
         self.inner = inner
         self.guard = guard
@@ -141,8 +148,9 @@ class GuardedLLM:
         self.guard.check(worst.input_tokens, worst.output_tokens)
         try:
             res = self.inner.complete(system, user, max_tokens)
-        except UnmeteredCall:
-            self.last_cost = self.guard.add(worst)
+        except Exception as e:
+            if not getattr(e, "not_billed", False):
+                self.last_cost = self.guard.add(worst)
             raise
         if priced and not res.usage_reported:
             res = replace(res, usage=worst)
@@ -227,8 +235,6 @@ class OpenAICompatLLM:
         return max(limits) * n
 
     def complete(self, system: str, user: str, max_tokens: int) -> LLMResult:
-        import httpx
-
         body = {
             "model": self.model,
             "messages": [
@@ -240,17 +246,29 @@ class OpenAICompatLLM:
             **self.extra_body,
         }
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        import httpx
+
         try:
             r = self.client.post(self.url, json=body, headers=headers)
-        except httpx.ReadTimeout as e:
-            raise UnmeteredCall(f"no reply from {self.public_url} within the timeout") from e
+        except (
+            httpx.ConnectError,
+            httpx.ConnectTimeout,
+            httpx.PoolTimeout,
+            httpx.UnsupportedProtocol,
+            httpx.InvalidURL,
+        ) as e:
+            _not_billed(e)
+            raise
         if r.status_code >= 400:
-            raise RuntimeError(f"{self.public_url} answered HTTP {r.status_code}: {r.text[:300]}")
+            error = RuntimeError(
+                f"{self.public_url} answered HTTP {r.status_code}: {r.text[:300]}"
+            )
+            raise _not_billed(error) if r.status_code < 500 else error
         try:
             data = r.json()
             message = data["choices"][0]["message"]
         except (ValueError, KeyError, IndexError, TypeError) as e:
-            raise UnmeteredCall(f"unexpected response shape from {self.public_url}") from e
+            raise RuntimeError(f"unexpected response shape from {self.public_url}") from e
         # `reasoning_content` (gpt-oss, other reasoning models) is never the answer.
         text = message.get("content") or ""
         usage = data.get("usage") or {}

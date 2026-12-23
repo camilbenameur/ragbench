@@ -16,8 +16,10 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -277,6 +279,34 @@ def parse_task(body: str) -> dict:
     return task
 
 
+@contextmanager
+def _kept_invisible(sqs, url: str, receipt: str, visibility_s: int, log):
+    """Keep extending the message's visibility while the block runs, so it is not delivered twice.
+
+    The thread is joined on exit: a late extension cannot override what the caller does next.
+    """
+    done = threading.Event()
+
+    def beat() -> None:
+        while True:
+            try:
+                sqs.change_message_visibility(
+                    QueueUrl=url, ReceiptHandle=receipt, VisibilityTimeout=visibility_s
+                )
+            except Exception as e:  # the task goes on; at worst it is delivered again
+                log(f"could not extend a running task's visibility: {type(e).__name__}: {e}")
+            if done.wait(visibility_s / 3):
+                return
+
+    thread = threading.Thread(target=beat, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
+
+
 def run_worker(
     cfg: AwsConfig,
     handler: Callable[[dict], None],
@@ -285,11 +315,14 @@ def run_worker(
     max_tasks: int | None = None,
     retry_delay_s: int = 30,
     wait_s: int = 2,
+    visibility_s: int = 300,
     sqs=None,
     log=lambda msg: print(msg, file=sys.stderr),
 ) -> dict:
     """Consume ingestion tasks. A task is deleted only after its handler returned.
 
+    While the handler runs, the message stays invisible: its visibility is set to `visibility_s`
+    again every third of that time. A refused delete or visibility change is logged, not fatal.
     On failure the message is left on the queue with a short visibility delay, so SQS redelivers
     it; after the queue's maxReceiveCount deliveries SQS moves it to the dead-letter queue (the
     redrive policy lives in the Terraform, not here). Handlers must be idempotent: SQS standard
@@ -312,20 +345,28 @@ def run_worker(
             continue
         m = msgs[0]
         t0 = time.perf_counter()
+        receipt = m["ReceiptHandle"]
         try:
             task = parse_task(m["Body"])
-            handler(task)
+            with _kept_invisible(sqs, url, receipt, visibility_s, log):
+                handler(task)
         except Exception as e:  # a bad task must not stop the worker
             stats["failed"] += 1
             n = m.get("Attributes", {}).get("ApproximateReceiveCount", "?")
             log(f"task failed (delivery {n}): {type(e).__name__}: {e}")
-            sqs.change_message_visibility(
-                QueueUrl=url, ReceiptHandle=m["ReceiptHandle"], VisibilityTimeout=retry_delay_s
-            )
+            try:
+                sqs.change_message_visibility(
+                    QueueUrl=url, ReceiptHandle=receipt, VisibilityTimeout=retry_delay_s
+                )
+            except Exception as refused:
+                log(f"could not shorten the retry delay: {type(refused).__name__}: {refused}")
             continue
-        sqs.delete_message(QueueUrl=url, ReceiptHandle=m["ReceiptHandle"])
         stats["done"] += 1
         log(f"task done in {time.perf_counter() - t0:.2f}s: {task}")
+        try:
+            sqs.delete_message(QueueUrl=url, ReceiptHandle=receipt)
+        except Exception as e:
+            log(f"done but not deleted, it will be delivered again: {type(e).__name__}: {e}")
     return stats
 
 
@@ -355,11 +396,10 @@ def make_embed_handler(cfg: AwsConfig, workdir: Path, embedders: dict, s3=None):
         out = embed_mod.embed_shard(
             local / "passages.jsonl", local / "emb" / name, shard, n, loaded[name]
         )
-        for f, kind in (
-            (out, "application/octet-stream"),
-            (out.with_suffix(".json"), "application/json"),
-        ):
-            put_file(s3, cfg.corpus_bucket, f"{prefix}/embeddings/{name}/{f.name}", f, kind)
+        types = {".npy": "application/octet-stream", ".json": "application/json"}
+        for f in (out, out.with_suffix(".json")):  # the merge needs the sidecar
+            key = f"{prefix}/embeddings/{name}/{f.name}"
+            put_file(s3, cfg.corpus_bucket, key, f, types[f.suffix])
 
     return handle
 

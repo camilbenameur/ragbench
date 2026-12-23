@@ -9,6 +9,7 @@ import statistics
 import sys
 import time
 from collections import Counter
+from contextlib import nullcontext
 from pathlib import Path
 
 from . import embed as embed_mod
@@ -114,7 +115,7 @@ def cmd_index(args) -> int:
     emb = embed_mod.load_cache(_passages_path(args), _cache_dir(args))
     conn = db.connect(args.data)
     t0 = time.perf_counter()
-    db.build_index(conn, passages, emb)
+    db.build_index(conn, passages, emb, embed_mod.cache_provenance(_cache_dir(args)))
     print(f"indexed {len(passages)} passages in {time.perf_counter() - t0:.0f}s")
     return 0
 
@@ -218,7 +219,22 @@ def cmd_questions(args) -> int:
     return 2
 
 
+def _index_mismatch(built: dict, passages_path: Path, embedder) -> str | None:
+    """Why an index with this provenance cannot be scored with these passages and this model."""
+    if built["passages_sha256"] != embed_mod.file_sha256(passages_path):
+        return f"the index was not built from {passages_path}; run `ragbench index`"
+    if embedder is None:  # lexical only: the vectors are not read
+        return None
+    if built["model"] != embedder.name:
+        return f"the index holds vectors of {built['model']}, not of {embedder.name}"
+    revision = getattr(embedder, "revision", None)
+    if built["revision"] and revision and built["revision"] != revision:
+        return f"the index holds vectors of revision {built['revision']}, not of {revision}"
+    return None
+
+
 def cmd_eval(args) -> int:
+    from . import db
     from . import evaluate as ev
 
     ids = {json.loads(line)["article_id"] for line in _passages_path(args).open(encoding="utf-8")}
@@ -230,6 +246,14 @@ def cmd_eval(args) -> int:
         return 1
     modes = args.modes.split(",")
     r = _retriever(args, need_embedder=any(m != "lexical" for m in modes))
+    built = db.index_provenance(r.conn)
+    if built is None:
+        print("warning: the index records no provenance; run `ragbench index`", file=sys.stderr)
+    elif problem := _index_mismatch(built, _passages_path(args), r.embedder):
+        print(problem, file=sys.stderr)
+        return 1
+    elif r.embedder and not built["revision"]:
+        print("warning: the index records no model revision", file=sys.stderr)
     per_mode = {m: ev.run_mode(r, qs, m) for m in modes}
     lock = json.loads(args.lock.read_text(encoding="utf-8")) if args.lock.exists() else {}
     corpus = ", ".join(f"{e['package']}@{e['version']}" for e in lock.get("sources", [])) or "n/a"
@@ -239,6 +263,7 @@ def cmd_eval(args) -> int:
         "rrf_k": args.rrf_k,
         "candidates": r.candidates,
         "corpus": corpus,
+        "index": built,
         "questions_file": str(args.questions),
         "split_filter": args.split,
         "machine": ev.machine_info(),
@@ -453,12 +478,12 @@ def cmd_answer_eval(args) -> int:
             return 1
         llm, pricing = _make_llm(args)
         r = _retriever(args)
-        records = ae.run_live(
-            qs, r, llm, _ask_config(args, pricing), _sink(args), generation_settings(args)
-        )
+        with ae.recording(args.record) if args.record else nullcontext() as add:
+            records = ae.run_live(
+                qs, r, llm, _ask_config(args, pricing), _sink(args), generation_settings(args), add
+            )
         meta = {"source": f"live: {args.questions}"}
         if args.record:
-            ae.write_records(records, args.record)
             print(f"wrote {args.record}")
     report = ae.build_report(records, args.min_evidence, meta)
     j, m = ae.write_report(report, args.out, args.tag)
@@ -478,10 +503,17 @@ def _drop_query_string(record: logging.LogRecord) -> bool:
 def cmd_serve(args) -> int:
     import uvicorn
 
+    from . import db
     from .api import create_app
 
     llm, pricing = _make_llm(args)
-    app = create_app(_retriever(args), llm, _ask_config(args, pricing), _sink(args))
+    app = create_app(
+        _retriever(args),
+        llm,
+        _ask_config(args, pricing),
+        _sink(args),
+        connect=lambda: db.connect(args.data),
+    )
     if not args.log_text:
         logging.getLogger("uvicorn.access").addFilter(_drop_query_string)
     uvicorn.run(app, host=args.host, port=args.port)

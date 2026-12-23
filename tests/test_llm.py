@@ -232,7 +232,7 @@ def test_a_call_that_may_be_billed_but_fails_is_charged(failure):
         return httpx.Response(200, text="not json")
 
     g = _priced(handler)
-    with pytest.raises(RuntimeError):
+    with pytest.raises((RuntimeError, httpx.ReadTimeout)):
         g.complete("", "x" * 300, 500)
     assert g.guard.spent == pytest.approx(0.6)
 
@@ -289,3 +289,80 @@ def test_error_messages_do_not_carry_the_password_of_the_url():
     ) as e:
         llm.complete("s", "u", 5)
     assert "S3cretPass" not in str(e.value)
+
+
+
+def _capped(handler, max_usd=10.0):
+    return GuardedLLM(_llm(handler), CostGuard(max_usd, Pricing(1000.0, 1000.0)))
+
+
+def _raises(exc):
+    def handler(request):
+        raise exc("simulated", request=request)
+
+    return handler
+
+
+WORST_OF_HELLO = (2 + 100) * 1000 / 1e6  # "hello" is 2 guard tokens, max_tokens = 100
+
+
+@pytest.mark.parametrize(
+    "failure", ["ReadTimeout", "RemoteProtocolError", "500", "not json", "shape"]
+)
+def test_a_call_that_may_have_been_billed_is_charged_the_worst_case(failure):
+    import httpx
+
+    responses = {"500": (500, "boom"), "not json": (200, "<html>"), "shape": (200, "{}")}
+    if failure in responses:
+        status, text = responses[failure]
+        g = _capped(lambda r: httpx.Response(status, text=text))
+    else:
+        g = _capped(_raises(getattr(httpx, failure)))
+    with pytest.raises((RuntimeError, ValueError, httpx.HTTPError)):
+        g.complete("", "hello", 100)
+    assert g.guard.spent == pytest.approx(WORST_OF_HELLO)
+
+
+@pytest.mark.parametrize("usage", [None, {}, {"prompt_tokens": 12}])
+def test_an_answer_without_usage_is_charged_the_worst_case(usage):
+    import httpx
+
+    body = _reply("x")
+    body["usage"] = usage
+    g = _capped(lambda r: httpx.Response(200, json=body))
+    assert g.complete("", "hello", 100).text == "x"
+    assert g.guard.spent == pytest.approx(WORST_OF_HELLO)
+
+
+@pytest.mark.parametrize("failure", ["400", "429", "ConnectError", "ConnectTimeout"])
+def test_a_refused_request_is_not_charged(failure):
+    import httpx
+
+    if failure.isdigit():
+        g = _capped(lambda r: httpx.Response(int(failure), text="no"))
+        expected = RuntimeError
+    else:
+        expected = getattr(httpx, failure)
+        g = _capped(_raises(expected))
+    with pytest.raises(expected) as caught:
+        g.complete("", "hello", 100)
+    assert type(caught.value) is expected  # callers and logs see the failure itself
+    assert g.guard.spent == 0.0
+
+
+def test_timeouts_alone_reach_the_cap():
+    import httpx
+
+    sent = []
+
+    def handler(request):
+        sent.append(1)
+        raise httpx.ReadTimeout("simulated", request=request)
+
+    g = _capped(handler, max_usd=WORST_OF_HELLO * 2.5)
+    for _ in range(2):
+        with pytest.raises(httpx.ReadTimeout):
+            g.complete("", "hello", 100)
+    with pytest.raises(BudgetExceeded):
+        g.complete("", "hello", 100)
+    assert len(sent) == 2
