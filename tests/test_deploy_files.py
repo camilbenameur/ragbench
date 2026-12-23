@@ -52,3 +52,9 @@ def test_vm_python_dependencies_come_from_the_locked_hashed_requirements():
         if "==" in line and not line.startswith(" "):
             name, version = line.split(" ")[0].split("==")
             assert f'name = "{name}"\nversion = "{version}"' in lock, name
+
+
+def test_dockerfile_installs_the_client_of_the_provider_mode():
+    lines = (ROOT / "Dockerfile").read_text().splitlines()
+    sync = next(ln for ln in lines if "uv sync" in ln)
+    assert "--extra llm" in sync

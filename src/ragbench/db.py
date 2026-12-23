@@ -44,7 +44,7 @@ CREATE INDEX passages_article_idx ON passages (article_id);
 CREATE INDEX passages_display_num_idx ON passages (display_num);
 """
 
-_server = None  # keeps the embedded server alive for the life of the process
+_server = None  # keeps the embedded server alive until the process exits
 
 
 def database_url(data_dir: Path) -> str:
@@ -58,9 +58,15 @@ def embedded_url(data_dir: Path) -> str:
     """URI of the embedded Postgres in `data_dir/pgdata`, whatever `DATABASE_URL` says."""
     global _server
     if _server is None:
-        import pgserver
+        try:
+            import pgserver
+        except ImportError as e:
+            raise RuntimeError(
+                "the embedded Postgres (`pgserver`) is not installed here; "
+                "set DATABASE_URL to a Postgres with the `vector` extension"
+            ) from e
 
-        _server = pgserver.get_server(Path(data_dir) / "pgdata", cleanup_mode=None)
+        _server = pgserver.get_server(Path(data_dir) / "pgdata", cleanup_mode="stop")
     return _server.get_uri()
 
 

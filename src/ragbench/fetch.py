@@ -191,7 +191,7 @@ def write_manifest(entries: list[dict], lock_path: Path) -> dict:
     now = datetime.now(UTC).strftime("%Y-%m-%d")
     previous: dict = {}
     if lock_path.exists():
-        previous = json.loads(lock_path.read_text())
+        previous = json.loads(lock_path.read_text(encoding="utf-8"))
     prev_by_key = {e["key"]: e for e in previous.get("sources", [])}
     for e in entries:
         old = prev_by_key.get(e["key"])
@@ -202,7 +202,7 @@ def write_manifest(entries: list[dict], lock_path: Path) -> dict:
         "licence_notice": LICENCE_NOTICE,
         "sources": entries,
     }
-    lock_path.write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n")
+    lock_path.write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return lock
 
 
@@ -213,7 +213,7 @@ def fetch_all(data_dir: Path, lock_path: Path, *, registry_check: bool = True) -
 
 def verify_corpus(data_dir: Path, lock_path: Path) -> list[str]:
     """Return a list of problems (empty when raw files match the lock)."""
-    lock = json.loads(lock_path.read_text())
+    lock = json.loads(lock_path.read_text(encoding="utf-8"))
     problems = []
     for e in lock["sources"]:
         path = data_dir / e["json_file"]

@@ -80,7 +80,7 @@ class StructuredLog:
     def write(self, record: dict) -> None:
         if self.path:
             line = json.dumps(record, ensure_ascii=False)
-            with self._lock, self.path.open("a") as f:
+            with self._lock, self.path.open("a", encoding="utf-8") as f:
                 f.write(line + "\n")
         for mirror in self.mirrors:
             try:

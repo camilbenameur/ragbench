@@ -54,20 +54,20 @@ def cmd_parse(args) -> int:
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 2
-    lock = json.loads(args.lock.read_text())
+    lock = json.loads(args.lock.read_text(encoding="utf-8"))
     articles = load_articles(args.data, lock)
     passages = chunk_all(articles, max_tokens=args.max_tokens)
     out = args.data / "processed"
     out.mkdir(parents=True, exist_ok=True)
-    with (out / "articles.jsonl").open("w") as f:
+    with (out / "articles.jsonl").open("w", encoding="utf-8") as f:
         for a in articles:
             f.write(json.dumps(a.to_json(), ensure_ascii=False) + "\n")
-    with (out / "passages.jsonl").open("w") as f:
+    with (out / "passages.jsonl").open("w", encoding="utf-8") as f:
         for p in passages:
             f.write(json.dumps(p.to_json(), ensure_ascii=False) + "\n")
     stats = corpus_stats(articles, passages)
     stats["max_tokens"] = args.max_tokens
-    (out / "stats.json").write_text(json.dumps(stats, indent=2) + "\n")
+    (out / "stats.json").write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(stats, indent=2))
     return 0
 
@@ -91,6 +91,9 @@ def cmd_embed(args) -> int:
     t0 = time.perf_counter()
     out = embed_mod.embed_shard(_passages_path(args), _cache_dir(args), i, n, embedder)
     print(f"shard {i + 1}/{n} -> {out} in {time.perf_counter() - t0:.0f}s")
+    if n == 1:
+        out = embed_mod.merge_shards(_passages_path(args), _cache_dir(args), n)
+        print(f"merged 1 shard into {out}")
     return 0
 
 
@@ -151,7 +154,7 @@ def cmd_questions(args) -> int:
     if args.qcmd == "check":
         ids = {
             json.loads(line)["article_id"]
-            for line in (args.data / "processed" / "passages.jsonl").open()
+            for line in (args.data / "processed" / "passages.jsonl").open(encoding="utf-8")
         }
         qs = qmod.load(args.file, ids)
         print(f"{args.file}: {len(qs)} questions OK")
@@ -208,7 +211,7 @@ def cmd_questions(args) -> int:
 def cmd_eval(args) -> int:
     from . import evaluate as ev
 
-    ids = {json.loads(line)["article_id"] for line in _passages_path(args).open()}
+    ids = {json.loads(line)["article_id"] for line in _passages_path(args).open(encoding="utf-8")}
     qs = qmod.load(args.questions, ids)
     if args.split:
         qs = [q for q in qs if q.split == args.split]
@@ -218,7 +221,7 @@ def cmd_eval(args) -> int:
     modes = args.modes.split(",")
     r = _retriever(args, need_embedder=any(m != "lexical" for m in modes))
     per_mode = {m: ev.run_mode(r, qs, m) for m in modes}
-    lock = json.loads(args.lock.read_text()) if args.lock.exists() else {}
+    lock = json.loads(args.lock.read_text(encoding="utf-8")) if args.lock.exists() else {}
     corpus = ", ".join(f"{e['package']}@{e['version']}" for e in lock.get("sources", [])) or "n/a"
     meta = {
         "embedding_model": r.embedder.name if r.embedder else "n/a",
@@ -325,7 +328,7 @@ def cmd_retrieve(args) -> int:
     """Retrieval only: write the passages and the evidence score of each question to a JSONL file."""
     from .answer import hit_to_passage, retrieve_with_evidence
 
-    ids = {json.loads(line)["article_id"] for line in _passages_path(args).open()}
+    ids = {json.loads(line)["article_id"] for line in _passages_path(args).open(encoding="utf-8")}
     qs = qmod.load(args.questions, ids)
     if args.split:
         qs = [q for q in qs if q.split == args.split]
@@ -334,7 +337,7 @@ def cmd_retrieve(args) -> int:
         return 1
     r = _retriever(args)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open("w") as f:
+    with args.out.open("w", encoding="utf-8") as f:
         for q in qs:
             hits, evidence = retrieve_with_evidence(r, q.question, args.passages, args.mode)
             rec = {
@@ -359,7 +362,7 @@ def cmd_answer(args) -> int:
     from .answer_eval import answer_fields
     from .obslog import RequestLog
 
-    contexts = [json.loads(line) for line in args.contexts.open() if line.strip()]
+    contexts = [json.loads(line) for line in args.contexts.open(encoding="utf-8") if line.strip()]
     if not contexts:
         print("no context to answer", file=sys.stderr)
         return 1
@@ -368,7 +371,7 @@ def cmd_answer(args) -> int:
     sink = _sink(args)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     counts: Counter = Counter()
-    with args.out.open("w") as f:
+    with args.out.open("w", encoding="utf-8") as f:
         for c in contexts:
             log = RequestLog(sink, "answer")
             log.set(llm=llm.name)
@@ -409,7 +412,9 @@ def cmd_answer_eval(args) -> int:
         records = ae.read_records(args.recorded)
         meta = {"source": f"recorded: {args.recorded}"}
     else:
-        ids = {json.loads(line)["article_id"] for line in _passages_path(args).open()}
+        ids = {
+            json.loads(line)["article_id"] for line in _passages_path(args).open(encoding="utf-8")
+        }
         qs = qmod.load(args.questions, ids)
         if args.split:
             qs = [q for q in qs if q.split == args.split]
