@@ -84,6 +84,7 @@ class _Extractor(HTMLParser):
         self.out: list[str] = []  # paragraphs and rendered tables, in order
         self.buf: list[str] = []
         self.tables: list[_Table] = []
+        self.table_rows: set[int] = set()  # indexes of `out` that are rendered table rows
 
     def _flush(self) -> None:
         text = normalize_space("".join(self.buf))
@@ -114,7 +115,9 @@ class _Extractor(HTMLParser):
             t = self.tables.pop()
             t.end_row()
             if not self.tables:
-                self.out.extend(render_table(t.rows))
+                rendered = render_table(t.rows)
+                self.table_rows.update(range(len(self.out), len(self.out) + len(rendered)))
+                self.out.extend(rendered)
         elif self.tables and len(self.tables) == 1:
             if tag == "tr":
                 self.tables[-1].end_row()
@@ -222,12 +225,20 @@ def _render_plain(rows: list[list[str]], width: int) -> list[str]:
     return lines
 
 
-def html_to_paragraphs(html: str) -> list[str]:
+def html_to_lines(html: str) -> tuple[list[str], list[int]]:
+    """The lines of `html_to_text`, and the indexes of those that come from a table."""
     ex = _Extractor()
     ex.feed(html)
     ex.close()
-    return [p for p in ex.out if p]
+    lines: list[str] = []
+    table_lines: list[int] = []
+    for i, paragraph in enumerate(ex.out):
+        for line in paragraph.split("\n") if paragraph else []:
+            if i in ex.table_rows:
+                table_lines.append(len(lines))
+            lines.append(line)
+    return lines, table_lines
 
 
 def html_to_text(html: str) -> str:
-    return "\n".join(html_to_paragraphs(html))
+    return "\n".join(html_to_lines(html)[0])

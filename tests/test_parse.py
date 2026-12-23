@@ -40,6 +40,27 @@ def test_legi_keeps_only_in_force_nonempty_articles():
     assert arts[2].text.split("\n")[1] == "1° premier point ;"
 
 
+def test_legi_structure_is_read_from_the_html_field():
+    html = (
+        "<p>Les montants sont les suivants :</p><ul><li>1° premier ;</li><li>2° second.</li></ul>"
+        "<table><tr><th>Ancienneté</th><th>Indemnité</th></tr><tr><td>1</td><td>2 mois</td></tr></table>"
+    )
+    data = {"id": "LEGIARTI1", "num": "L1", "etat": "VIGUEUR", "texte": "flat", "texteHtml": html}
+    root = {"type": "code", "data": {}, "children": [{"type": "article", "data": data}]}
+    (art,) = parse_legi(root)
+    assert art.text.split("\n") == [
+        "Les montants sont les suivants :",
+        "1° premier ;",
+        "2° second.",
+        "Ancienneté : 1 ; Indemnité : 2 mois",
+    ]
+    assert art.table_lines == [3]
+    (flat,) = parse_legi(
+        {**root, "children": [{"type": "article", "data": {**data, "texteHtml": ""}}]}
+    )
+    assert flat.text == "flat"
+
+
 def test_kali_parses_html_and_filters_state():
     arts = parse_kali(load("kali_excerpt.json"))
     ids = [a.id for a in arts]

@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .htmltext import html_to_text, normalize_space
+from .htmltext import html_to_lines, html_to_text, normalize_space
 
 _LEGI_NUM = re.compile(r"^([LRD])\s*(\d)")
 # States of a version that has an end date, possibly still ahead: repeal or amendment scheduled.
@@ -31,6 +31,7 @@ class Article:
     nota: str = ""
     url: str = ""
     extra: dict = field(default_factory=dict)
+    table_lines: list[int] = field(default_factory=list)  # lines of `text` that are table rows
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -85,11 +86,11 @@ def parse_legi(root: dict, source_key: str = "code-du-travail") -> list[Article]
     for path, d in _walk(root, []):
         if not _in_force(d, on):
             continue
-        text = "\n".join(
-            line
-            for line in (normalize_space(x) for x in (d.get("texte") or "").split("\n"))
-            if line
-        )
+        # `texte` is flat: paragraphs, lists and tables only exist in `texteHtml`
+        lines, table_lines = html_to_lines(d.get("texteHtml") or "")
+        if not lines:
+            lines = [x for x in map(normalize_space, (d.get("texte") or "").split("\n")) if x]
+        text = "\n".join(lines)
         if not text:
             continue
         num = d.get("num") or ""
@@ -108,6 +109,7 @@ def parse_legi(root: dict, source_key: str = "code-du-travail") -> list[Article]
                 date_end=_end_date(d.get("dateFin")),
                 nota=normalize_space(d.get("nota") or ""),
                 url=f"https://www.legifrance.gouv.fr/codes/article_lc/{d['id']}",
+                table_lines=table_lines,
             )
         )
     return out
@@ -119,7 +121,8 @@ def parse_kali(root: dict, source_key: str = "syntec") -> list[Article]:
     for path, d in _walk(root, []):
         if not str(d.get("etat", "")).startswith("VIGUEUR"):
             continue
-        text = html_to_text(d.get("content") or "")
+        lines, table_lines = html_to_lines(d.get("content") or "")
+        text = "\n".join(lines)
         if not text:
             continue
         num = normalize_space(str(d.get("num") or ""))
@@ -137,6 +140,7 @@ def parse_kali(root: dict, source_key: str = "syntec") -> list[Article]:
                 nota=html_to_text(d.get("nota") or "") if d.get("nota") else "",
                 url=f"https://www.legifrance.gouv.fr/conv_coll/id/{d['id']}",
                 extra={"has_table": "<table" in (d.get("content") or "").lower()},
+                table_lines=table_lines,
             )
         )
     return out
