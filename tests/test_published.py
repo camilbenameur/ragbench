@@ -1,6 +1,7 @@
 """The published results and question files: what the README says must match what is committed."""
 
 import json
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,14 @@ RECORDED = EVALS / "recorded" / "test-gpt-oss-20b.jsonl"
 ANSWERS_REPORT = EVALS / "results" / "2026-12-07-202721-answers-test-gpt-oss-20b.json"
 RETRIEVAL_REPORT = EVALS / "results" / "2026-12-07-184014-test.json"
 PASSAGES = ROOT / "data" / "processed" / "passages.jsonl"
+# Kinds of the dev questions after the first ten; each note starts with its kind.
+DEV_KINDS = (
+    "single-fact lookup",
+    "multi-passage synthesis",
+    "unanswerable",
+    "version or option",
+    "worded unlike the source",
+)
 
 
 def test_replaying_the_recorded_answers_gives_the_published_figures():
@@ -60,13 +69,22 @@ def test_the_published_question_files_are_valid_and_do_not_overlap():
     test = qm.load(EVALS / "questions.jsonl")
     dev = qm.load(EVALS / "dev.jsonl")
     assert len(test) == 60 and sum(q.answerable for q in test) == 45
-    assert len(dev) == 10
+    assert len(dev) == 45
     assert {q.split for q in test} == {"test"} and {q.split for q in dev} == {"dev"}
     ids = [q.id for q in test + dev]
     assert len(ids) == len(set(ids))
     assert not {q.question for q in test} & {q.question for q in dev}
     expected = lambda qs: {i for q in qs for i in q.expected_ids}  # noqa: E731
     assert not expected(test) & expected(dev)  # the threshold was read off dev only
+
+
+def test_the_dev_questions_added_after_the_first_ten_are_balanced_by_kind():
+    added = qm.load(EVALS / "dev.jsonl")[10:]
+    assert Counter(q.notes.split(":")[0] for q in added) == dict.fromkeys(DEV_KINDS, 7)
+    assert all(q.answerable != q.notes.startswith("unanswerable:") for q in added)
+    assert {q.author for q in added} == {"draft-dev"}
+    assert [q.id for q in added] == [f"dev{n:03d}" for n in range(11, 46)]
+    assert len({q.question for q in added}) == len(added)
 
 
 @pytest.mark.skipif(not PASSAGES.exists(), reason="needs `ragbench parse` (the corpus)")
