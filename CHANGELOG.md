@@ -11,6 +11,8 @@ All notable changes to this project are documented here. The format follows
   article (was 24), 8 withheld (was 9).
 - `--max-usd` or `--accept-paid-calls` without `--price-in` or `--price-out` is refused: the cap would
   never apply.
+- The spending cap counts a call at its worst case when the server reports no usage or the reply times
+  out, uses the output limit set by `--extra-body`, and refuses a nan cap or a negative or non-finite price.
 
 ## [0.1.0]
 

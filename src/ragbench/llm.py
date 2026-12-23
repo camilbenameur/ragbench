@@ -39,6 +39,11 @@ class LLMResult:
     text: str
     usage: Usage
     model: str
+    metered: bool = True  # False when the server did not report `usage`
+
+
+class UnmeteredCall(RuntimeError):
+    """The request was sent and no usage can be read: the provider may still bill it."""
 
 
 class LLM(Protocol):
@@ -72,28 +77,35 @@ class CostGuard:
 
     Worst case = estimated prompt tokens at the input price + `max_tokens` at the output price.
     The prompt estimate is deliberately pessimistic (`GUARD_CHARS_PER_TOKEN`, French text and legal
-    vocabulary tokenise worse than 4 chars/token); `spent` is updated with the provider's real usage.
+    vocabulary tokenise worse than 4 chars/token); `spent` is updated with the provider's real usage,
+    or with the worst case when the provider reported none.
     """
 
     def __init__(self, max_usd: float, pricing: Pricing):
-        if max_usd < 0:
+        if not max_usd >= 0:  # also refuses nan, which no total ever exceeds
             raise ValueError("max_usd must be >= 0")
+        prices = (pricing.input_per_mtok, pricing.output_per_mtok)
+        if not all(math.isfinite(p) and p >= 0 for p in prices):
+            raise ValueError("prices must be finite and >= 0")
         self.max_usd = max_usd
         self.pricing = pricing
         self.spent = 0.0
 
-    def check(self, prompt_tokens: int, max_tokens: int) -> None:
+    def check(self, prompt_tokens: int, max_tokens: int) -> float:
         worst = self.pricing.cost(Usage(prompt_tokens, max_tokens))
         if self.spent + worst > self.max_usd:
             raise BudgetExceeded(
                 f"cap {self.max_usd:.4f} USD: spent {self.spent:.4f} + worst case of the next "
                 f"call {worst:.4f} would exceed it"
             )
+        return worst
 
     def add(self, usage: Usage) -> float:
-        c = self.pricing.cost(usage)
-        self.spent += c
-        return c
+        return self.charge(self.pricing.cost(usage))
+
+    def charge(self, usd: float) -> float:
+        self.spent += usd
+        return usd
 
 
 class GuardedLLM:
@@ -104,13 +116,18 @@ class GuardedLLM:
         self.last_cost = 0.0
 
     def complete(self, system: str, user: str, max_tokens: int) -> LLMResult:
-        self.guard.check(
+        output_limit = getattr(self.inner, "output_limit", None)
+        worst = self.guard.check(
             estimate_tokens(system, GUARD_CHARS_PER_TOKEN)
             + estimate_tokens(user, GUARD_CHARS_PER_TOKEN),
-            max_tokens,
+            output_limit(max_tokens) if output_limit else max_tokens,
         )
-        res = self.inner.complete(system, user, max_tokens)
-        self.last_cost = self.guard.add(res.usage)
+        try:
+            res = self.inner.complete(system, user, max_tokens)
+        except UnmeteredCall:
+            self.last_cost = self.guard.charge(worst)
+            raise
+        self.last_cost = self.guard.add(res.usage) if res.metered else self.guard.charge(worst)
         return res
 
 
@@ -176,7 +193,15 @@ class OpenAICompatLLM:
         self.api_key = api_key or os.environ.get(api_key_env) or None
         self.name = f"openai-compat:{model}"
 
+    def output_limit(self, max_tokens: int) -> int:
+        """The output limit of the request as sent: `extra_body` can override the caller's."""
+        body = {"max_tokens": max_tokens, **self.extra_body}
+        limits = (body.get("max_tokens"), body.get("max_completion_tokens"))
+        return max((n for n in limits if isinstance(n, int)), default=max_tokens)
+
     def complete(self, system: str, user: str, max_tokens: int) -> LLMResult:
+        import httpx
+
         body = {
             "model": self.model,
             "messages": [
@@ -188,19 +213,24 @@ class OpenAICompatLLM:
             **self.extra_body,
         }
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-        r = self.client.post(self.url, json=body, headers=headers)
+        try:
+            r = self.client.post(self.url, json=body, headers=headers)
+        except httpx.ReadTimeout as e:
+            raise UnmeteredCall(f"no reply from {self.url} within the timeout") from e
         if r.status_code >= 400:
             raise RuntimeError(f"{self.url} answered HTTP {r.status_code}: {r.text[:300]}")
-        data = r.json()
         try:
+            data = r.json()
             message = data["choices"][0]["message"]
-        except (KeyError, IndexError, TypeError) as e:
-            raise RuntimeError(f"unexpected response shape from {self.url}") from e
+        except (ValueError, KeyError, IndexError, TypeError) as e:
+            raise UnmeteredCall(f"unexpected response shape from {self.url}") from e
         # `reasoning_content` (gpt-oss, other reasoning models) is never the answer.
         text = message.get("content") or ""
         usage = data.get("usage") or {}
+        counts = (usage.get("prompt_tokens"), usage.get("completion_tokens"))
         return LLMResult(
             text,
-            Usage(int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))),
+            Usage(*(int(n or 0) for n in counts)),
             self.model,
+            metered=None not in counts,
         )
