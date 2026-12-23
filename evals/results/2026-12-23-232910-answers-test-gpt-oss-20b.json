@@ -1,7 +1,7 @@
 {
-  "created": "2026-12-23T19:34:42+01:00",
-  "git_commit": "the commit that adds this report",
-  "source": "recorded: evals/recorded/test-gpt-oss-20b.jsonl, re-scored with no model call after the citation checker treated all hyphens and dashes as '-'",
+  "created": "2026-12-23T23:29:10+01:00",
+  "git_commit": "291842c",
+  "source": "recorded: evals/recorded/test-gpt-oss-20b.jsonl",
   "llms": [
     "openai-compat:gpt-oss-20b"
   ],

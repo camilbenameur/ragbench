@@ -12,7 +12,7 @@ ROOT = Path(__file__).parent.parent
 EVALS = ROOT / "evals"
 README = (ROOT / "README.md").read_text()
 RECORDED = EVALS / "recorded" / "test-gpt-oss-20b.jsonl"
-ANSWERS_REPORT = EVALS / "results" / "2026-12-23-193442-answers-test-gpt-oss-20b.json"
+ANSWERS_REPORT = EVALS / "results" / "2026-12-23-232910-answers-test-gpt-oss-20b.json"
 RETRIEVAL_REPORT = EVALS / "results" / "2026-12-07-184014-test.json"
 PASSAGES = ROOT / "data" / "processed" / "passages.jsonl"
 
