@@ -5,35 +5,51 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Fixed
-After upgrading, run `ragbench parse`, `embed` and `index` again: the passages have changed and
+After upgrading, run `ragbench parse`, `embed` and `index` again: the passages have changed, and
 older shards and caches are refused. The retrieval figures of 0.1.0 were not measured again.
 
+### Changed
+- Python 3.13 and later are refused (`pgserver` has no wheel for them) and `.python-version` pins
+  3.12. `pgserver` is not installed on ARM Linux: set `DATABASE_URL` there.
+- The embedded Postgres stops when the last process using it exits.
+- `--max-usd` or `--accept-paid-calls` without a price is refused, as is an output limit in
+  `--extra-body` that the cap cannot count.
+- `eval` refuses an index built from other passages or another model. `embed --merge` refuses
+  shards of other inputs. `embed` with a single shard merges it at once.
+- `answer-eval --record` writes to `<file>.partial` and renames it once the run has finished.
+- A replay uses the evidence gate stored in the records.
+- A request for an answer retries a 429, a 5xx or a failed connection twice, after 2 s and 8 s.
+- `POST /ask` answers 502 when the model server fails.
+
+### Fixed
 - Lexical search stemmed the query words twice, so that many of them matched nothing.
 - The Code du travail is read from its HTML field, which keeps paragraphs, lists and tables, and
   table rows cut into a new passage keep their introducing sentence.
 - Articles whose repeal or amendment is scheduled for a later date are part of the corpus.
 - Tables: `rowspan` is honoured and no text cell is dropped.
-- `--max-usd` also covers a limit raised through `--extra-body` and replies without token counts.
-- Reports write `null` instead of `NaN`; `questions add` no longer breaks a file that has no final
-  newline.
 - The citation checker reads every hyphen and dash as "-", and checks article numbers written in
-  lower case, in a list or with a star ("R*1422-1"). Re-scoring the recorded gpt-oss-20b answers
-  gives 29 of 45 answered (25 citing an expected article) instead of 28 (24):
-  `evals/results/2026-12-23-193442-answers-test-gpt-oss-20b.*`.
-- The citation checker now reads article numbers typed with a Unicode hyphen or dash, a lowercase letter or
-  extra spaces. Replaying the recorded gpt-oss-20b answers: 29 of 45 answered (was 28), 25 citing an expected
-  article (was 24), 8 withheld (was 9).
-- `--max-usd` or `--accept-paid-calls` without `--price-in` or `--price-out` is refused: the cap would
-  never apply.
-- The spending cap counts a call at its worst case when the server reports no usage or the reply times
-  out, uses the output limit set by `--extra-body`, and refuses a nan cap or a negative or non-finite price.
-- `pull-snapshot` and the embedding worker only accept a `snapshots/<hash>` prefix and the file names a
-  snapshot holds, so a manifest cannot write outside the destination directory.
-- Credentials in `--base-url` (user info, query) and `api_key` or `authorization` in `--extra-body` are no
-  longer written to records, reports or error messages.
-- `serve` no longer writes the query string of `/search` (the question) to the access log unless `--log-text`
-  is set.
+  lower case, with extra spaces, in a list or with a star ("R*1422-1"). Re-scoring the recorded
+  gpt-oss-20b answers gives 29 of 45 answered (25 citing an expected article, 8 withheld) instead
+  of 28 (24, 9).
+- The spending cap counts a call at its worst case when it may have been billed and no usage is
+  known, counts each retried server error, and uses the output limit that `--extra-body` sets.
+- A rebuild of the index replaces the previous one only once it is complete.
+- The API reopens a lost database connection, and no longer holds its lock while writing the log of
+  a search. The DynamoDB log mirror gives up after one short attempt.
+- A task that runs longer than the queue's visibility timeout is no longer delivered twice.
+- Text files are read and written as UTF-8 whatever the locale.
+- Reports write `null` instead of `NaN`, and the retrieval report records the PostgreSQL and
+  pgvector versions.
+- `questions add` no longer breaks a file that has no final newline, nor reuses an id.
+- The package and the API report version 0.1.0, and the Docker image installs the `llm` extra.
+
+### Security
+- `pull-snapshot` and the embedding worker only accept a `snapshots/<hash>` prefix and the file
+  names a snapshot holds, so a manifest cannot write outside the destination directory.
+- Credentials in `--base-url` (user info, query) and `api_key` or `authorization` in
+  `--extra-body` are no longer written to records, reports or error messages.
+- `serve` no longer writes the query string of `/search` (the question) to the access log unless
+  `--log-text` is set.
 - The `aws` commands ignore `HTTP_PROXY` for the loopback emulator.
 
 ## [0.1.0]
