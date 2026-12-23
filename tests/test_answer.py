@@ -371,3 +371,17 @@ def test_a_retrieved_article_number_matches_across_hyphen_variants():
     quote = [{"article_id": "LEGIARTI000000000001", "quote": "de dix-huit heures"}]
     answer_text = "Voir l. 3121\u201127 et L.  3121\u201118."
     assert verify_citations(Parsed(False, answer_text, quote), passages) == []
+
+
+@pytest.mark.parametrize("dash", ["-", "\u2013", "\u2014"])
+def test_a_range_written_with_a_dash_is_not_read_as_one_article_number(dash):
+    passages = [
+        {
+            "article_id": "LEGIARTI000000000001",
+            "display_num": "L. 3121-27",
+            "text": "La durée légale est de trente-cinq heures.",
+        }
+    ]
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "de trente-cinq heures"}]
+    answer_text = f"Voir les articles L. 3121-27{dash}3121-30."
+    assert verify_citations(Parsed(False, answer_text, quote), passages) == []

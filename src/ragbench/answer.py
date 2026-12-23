@@ -59,8 +59,9 @@ Never cite an id that is not in the provided passages."""
 _ID_RE = re.compile(r"\b(?:LEGIARTI|KALIARTI)\d{12}\b", re.IGNORECASE)
 # Hyphens, dashes and the minus sign that a model may write instead of "-".
 _DASHES = str.maketrans(dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2212", "-"))
-# Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "d.  1234-5-6").
-_NUM_RE = re.compile(r"\b([LRD])\.?\s*(\d{4}-\d+(?:-\d+)*)\b", re.IGNORECASE)
+# Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "d.  1234-5-6"). A dash followed by
+# "3121-" starts another number ("L. 3121-27–3121-30" is a range), not a new part of this one.
+_NUM_RE = re.compile(r"\b([LRD])\.?\s*(\d{4}-\d+(?:-(?!\d{4}-)\d+)*)\b", re.IGNORECASE)
 
 
 def _num_key(letter: str, number: str) -> str:
