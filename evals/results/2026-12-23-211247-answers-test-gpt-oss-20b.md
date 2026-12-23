@@ -1,6 +1,6 @@
-# Generation evaluation, 2026-12-23T19:22:26+01:00
+# Generation evaluation, 2026-12-23T21:12:47+01:00
 
-- LLM: openai-compat:gpt-oss-20b; evidence gate: best cosine >= 0.87; code commit: None
+- LLM: openai-compat:gpt-oss-20b; evidence gate: best cosine >= 0.87; code commit: 7c29b1f
 - source: recorded: evals/recorded/test-gpt-oss-20b.jsonl
 - generation settings: not recorded
 - questions: 60 (45 answerable, 15 unanswerable); estimated cost 0.0 USD (73181 tokens in, 8529 out)

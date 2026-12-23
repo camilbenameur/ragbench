@@ -33,7 +33,7 @@ Answers from gpt-oss-20b (open weights), served through an OpenAI-compatible end
 | Answerable, withheld by the citation checker | 8 of 45 |
 | Unanswerable, correctly refused | 15 of 15 [0.80, 1.00] |
 
-The system never answered a question the corpus cannot answer, at the price of 16 answerable questions without an answer. The run was made with llama.cpp, MXFP4 weights, a 4-core ARM CPU and reasoning effort low; those settings are not recorded in the committed files, which name only the model, so the figures can be replayed but a fresh run would not be identical. Runs recorded from now on store their generation settings with the answers. Report: [evals/results/2026-12-23-192226-answers-test-gpt-oss-20b.md](evals/results/2026-12-23-192226-answers-test-gpt-oss-20b.md); the raw answers replay with `ragbench answer-eval --recorded evals/recorded/test-gpt-oss-20b.jsonl`.
+The system never answered a question the corpus cannot answer, at the price of 16 answerable questions without an answer. The run was made with llama.cpp, MXFP4 weights, a 4-core ARM CPU and reasoning effort low; those settings are not recorded in the committed files, which name only the model, so the figures can be replayed but a fresh run would not be identical. Runs recorded from now on store their generation settings with the answers. Report: [evals/results/2026-12-23-211247-answers-test-gpt-oss-20b.md](evals/results/2026-12-23-211247-answers-test-gpt-oss-20b.md); the raw answers replay with `ragbench answer-eval --recorded evals/recorded/test-gpt-oss-20b.jsonl`.
 
 ### Example
 

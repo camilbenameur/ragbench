@@ -1,6 +1,6 @@
 {
-  "created": "2026-12-23T19:22:26+01:00",
-  "git_commit": null,
+  "created": "2026-12-23T21:12:47+01:00",
+  "git_commit": "7c29b1f",
   "source": "recorded: evals/recorded/test-gpt-oss-20b.jsonl",
   "llms": [
     "openai-compat:gpt-oss-20b"
