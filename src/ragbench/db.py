@@ -6,12 +6,14 @@ embedded Postgres from the `pgserver` package is started in `data/pgdata` (dev a
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
 import numpy as np
 import psycopg
 from pgvector.psycopg import register_vector
+from psycopg import sql
 
 from .embed import DIM
 
@@ -97,9 +99,16 @@ COLUMNS = [
 ]
 
 
-def build_index(conn: psycopg.Connection, passages: list[dict], embeddings: np.ndarray) -> None:
+def build_index(
+    conn: psycopg.Connection,
+    passages: list[dict],
+    embeddings: np.ndarray,
+    provenance: dict | None = None,
+) -> None:
     """Load a new table beside `passages` and swap it in, in one transaction: a failure leaves
-    the previous index as it was, and readers keep using it while the new one is built."""
+    the previous index as it was, and readers keep using it while the new one is built.
+
+    `provenance` (what the embeddings were computed from) is kept as the comment of the table."""
     if len(passages) != len(embeddings):
         raise ValueError(f"{len(passages)} passages but {len(embeddings)} embeddings")
     conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
@@ -110,5 +119,15 @@ def build_index(conn: psycopg.Connection, passages: list[dict], embeddings: np.n
             for p, v in zip(passages, embeddings, strict=True):
                 cp.write_row([*(p[c] for c in COLUMNS), v])
         conn.execute(INDEXES)
+        if provenance:
+            comment = sql.Literal(json.dumps(provenance))
+            conn.execute(sql.SQL("COMMENT ON TABLE passages_new IS {}").format(comment))
         conn.execute("ANALYZE passages_new")
         conn.execute(SWAP)
+
+
+def index_provenance(conn: psycopg.Connection) -> dict | None:
+    """What `build_index` recorded about the current table, if anything."""
+    query = "SELECT obj_description(to_regclass('passages'), 'pg_class')"
+    (comment,) = conn.execute(query).fetchone()
+    return json.loads(comment) if comment else None

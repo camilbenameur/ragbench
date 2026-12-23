@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import warnings
 from importlib import metadata
 from pathlib import Path
 from typing import Protocol
@@ -214,12 +215,40 @@ def merge_shards(
     return cache_dir / "embeddings.npy"
 
 
-def load_cache(passages_path: Path, cache_dir: Path) -> np.ndarray:
-    """Return the merged embeddings, refusing a cache that belongs to another passages file."""
+def cache_provenance(cache_dir: Path) -> dict:
+    """What the merged embeddings were computed from; `None` for what the cache does not record."""
+    meta = json.loads((cache_dir / "meta.json").read_text())
+    return {k: meta.get(k) for k in ("model", "revision", "passages_sha256")}
+
+
+def load_cache(
+    passages_path: Path,
+    cache_dir: Path,
+    model_name: str = MODEL_NAME,
+    model_revision: str | None = MODEL_REVISION,
+) -> np.ndarray:
+    """Return the merged embeddings, refusing a cache of another passages file, model or revision.
+
+    A cache that records no revision is loaded with a warning.
+    """
     meta_path = cache_dir / "meta.json"
     if not meta_path.exists():
         raise FileNotFoundError(f"no embedding cache in {cache_dir}; run `ragbench embed`")
     meta = json.loads(meta_path.read_text())
     if meta["passages_sha256"] != file_sha256(passages_path):
         raise ValueError("embedding cache was built from a different passages.jsonl; re-embed")
+    if meta.get("model") != model_name:
+        raise ValueError(
+            f"embedding cache was built with {meta.get('model')}, not {model_name}; re-embed"
+        )
+    revision = meta.get("revision")
+    if revision is None and model_revision is not None:
+        warnings.warn(
+            f"the embedding cache records no model revision; assumed to be {model_revision}",
+            stacklevel=2,
+        )
+    elif revision != model_revision:
+        raise ValueError(
+            f"embedding cache was built at model revision {revision}, not {model_revision}; re-embed"
+        )
     return np.load(cache_dir / "embeddings.npy")

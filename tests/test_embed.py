@@ -31,12 +31,12 @@ def test_shards_merge_and_cache_checks_the_source(tmp_path, passages):
     for s in range(2):
         embed.embed_shard(p, cache, s, 2, e)
     embed.merge_shards(p, cache, 2, model_name=e.name, model_revision=None)
-    mat = embed.load_cache(p, cache)
+    mat = embed.load_cache(p, cache, model_name=e.name, model_revision=None)
     expected = e.embed_passages([x["embed_text"] for x in passages])
     assert np.allclose(mat, expected)
     p.write_text(p.read_text() + "\n")  # passages file changed: cache must be refused
     with pytest.raises(ValueError, match="different passages"):
-        embed.load_cache(p, cache)
+        embed.load_cache(p, cache, model_name=e.name, model_revision=None)
 
 
 def _two_shards(tmp_path, passages):
