@@ -44,6 +44,16 @@ def test_lexical_handles_punctuation_and_quotes(indexed_conn):
     assert retrieve.lexical(indexed_conn, "l'employeur: sécurité & santé ; 'x' | !") != []
 
 
+def test_lexical_does_not_stem_the_question_twice(indexed_conn):
+    # to_tsquery('french', ...) over lexemes turned "salari" into "salar", which matches nothing
+    assert {h.article_id for h in retrieve.lexical(indexed_conn, "salarié")} == {"A1", "A2", "A3"}
+
+
+def test_lexical_keeps_odd_lexemes_as_they_are(indexed_conn):
+    query = "L. 3121-27, sous-section, l'employeur \\ O'Brien http://a.fr/x?y=1 & | ! ( ) :* <->"
+    assert retrieve.lexical(indexed_conn, query)[0].article_id == "A1"
+
+
 def test_vector_returns_cosine_similarity_order(indexed_conn):
     e = HashEmbedder()
     q = e.embed_queries(["durée légale de travail effectif trente-cinq heures"])[0]

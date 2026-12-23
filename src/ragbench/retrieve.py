@@ -43,18 +43,20 @@ def _hit(row, score: float) -> Hit:
 def lexical(conn: psycopg.Connection, query: str, limit: int = DEFAULT_CANDIDATES) -> list[Hit]:
     """Full-text search, 'french' configuration, any query word may match (OR), ts_rank order.
 
-    The OR query is built from the lexemes of `to_tsvector('french', query)` so that stemming
-    and stop words are exactly those of the index.
+    The OR query is built from the lexemes of `to_tsvector('french', query)` and cast to
+    `tsquery` as they are, so that stemming is exactly that of the index: `to_tsquery` would stem
+    them a second time. Lexemes that are stop words themselves (`le`) are dropped.
     """
     row = conn.execute(
-        "SELECT string_agg(quote_literal(lexeme), ' | ') FROM unnest(to_tsvector('french', %s))",
+        "SELECT string_agg(quote_literal(lexeme), ' | ') FROM unnest(to_tsvector('french', %s)) "
+        "WHERE ts_lexize('french_stem', lexeme) IS DISTINCT FROM '{}'",
         (query,),
     ).fetchone()
     if not row or not row[0]:
         return []
     sql = (
         f"SELECT {_SELECT}, ts_rank(tsv, q) AS score "
-        "FROM passages, to_tsquery('french', %s) AS q "
+        "FROM passages, (SELECT %s::tsquery AS q) AS t "
         "WHERE tsv @@ q ORDER BY score DESC, passage_id LIMIT %s"
     )
     return [_hit(r[:-1], r[-1]) for r in conn.execute(sql, (row[0], limit)).fetchall()]

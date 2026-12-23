@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+- Lexical search stemmed the question twice (`salarié` became `salar`, which matches nothing), so
+  some query words were lost. The committed reports of 2026-12-07 (retrieval and answers) were
+  obtained with the old query, which `lexical` and `hybrid` no longer use.
+
 ## [0.1.0]
 
 First tagged version.
