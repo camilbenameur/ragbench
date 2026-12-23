@@ -62,8 +62,8 @@ _ID_RE = re.compile(r"\b(?:LEGIARTI|KALIARTI)\d{12}\b", re.IGNORECASE)
 _NUM_RE = re.compile(
     r"\b([LRD])\.?\s?(\d{4}[-\u2010-\u2013]\d+(?:[-\u2010-\u2013]\d+)*)\b", re.IGNORECASE
 )
-# Typographic hyphens and dashes (U+2010 to U+2015), folded to "-". NFKC never gives "-": it maps
-# the non-breaking hyphen U+2011 to U+2010.
+# Typographic hyphens and dashes (U+2010 to U+2015), folded to "-". NFKC is not enough: it maps the
+# non-breaking hyphen U+2011 to U+2010, not to "-".
 _HYPHENS = str.maketrans(dict.fromkeys(map(chr, range(0x2010, 0x2016)), "-"))
 
 
