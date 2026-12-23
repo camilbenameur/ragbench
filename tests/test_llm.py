@@ -218,10 +218,13 @@ def test_a_refused_request_is_not_charged(failure):
 
     if failure.isdigit():
         g = _capped(lambda r: httpx.Response(int(failure), text="no"))
+        expected = RuntimeError
     else:
-        g = _capped(_raises(getattr(httpx, failure)))
-    with pytest.raises(RuntimeError):
+        expected = getattr(httpx, failure)
+        g = _capped(_raises(expected))
+    with pytest.raises(expected) as caught:
         g.complete("", "hello", 100)
+    assert type(caught.value) is expected  # callers and logs see the failure itself
     assert g.guard.spent == 0.0
 
 

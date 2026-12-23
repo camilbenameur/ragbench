@@ -42,8 +42,12 @@ class LLMResult:
     usage_reported: bool = True  # False when the server did not say what the call used
 
 
-class NotBilled(RuntimeError):
-    """The request was never sent or was refused: the provider has nothing to charge for it."""
+def _not_billed(e: Exception) -> Exception:
+    """Mark a request that was never sent or was refused: the provider has nothing to charge for.
+
+    A mark rather than a type of its own, so that callers and logs still see what went wrong."""
+    e.not_billed = True
+    return e
 
 
 class LLM(Protocol):
@@ -107,7 +111,7 @@ class CostGuard:
 
 class GuardedLLM:
     """A call that fails after it may have reached the model, or whose answer carries no usage,
-    is charged its worst case. Only `NotBilled` failures are free."""
+    is charged its worst case. Only failures marked by `_not_billed` are free."""
 
     def __init__(self, inner: LLM, guard: CostGuard):
         self.inner = inner
@@ -123,10 +127,9 @@ class GuardedLLM:
         )
         try:
             res = self.inner.complete(system, user, max_tokens)
-        except NotBilled:
-            raise
-        except Exception:
-            self.last_cost = self.guard.charge(worst)
+        except Exception as e:
+            if not getattr(e, "not_billed", False):
+                self.last_cost = self.guard.charge(worst)
             raise
         if res.usage_reported:
             self.last_cost = self.guard.add(res.usage)
@@ -220,10 +223,11 @@ class OpenAICompatLLM:
             httpx.UnsupportedProtocol,
             httpx.InvalidURL,
         ) as e:
-            raise NotBilled(f"could not reach {self.url}: {type(e).__name__}: {e}") from e
+            _not_billed(e)
+            raise
         if r.status_code >= 400:
-            failure = NotBilled if r.status_code < 500 else RuntimeError
-            raise failure(f"{self.url} answered HTTP {r.status_code}: {r.text[:300]}")
+            error = RuntimeError(f"{self.url} answered HTTP {r.status_code}: {r.text[:300]}")
+            raise _not_billed(error) if r.status_code < 500 else error
         data = r.json()
         try:
             message = data["choices"][0]["message"]
