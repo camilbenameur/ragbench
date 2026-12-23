@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Cited question answering over French labour law, with measured retrieval (lexical vs vector vs hybrid)."
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.13"
 dependencies = [
     "numpy>=2.5.5",
     "pgserver>=0.1.4",

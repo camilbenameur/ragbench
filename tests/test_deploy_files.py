@@ -1,6 +1,7 @@
 """The Docker files cannot be run in the development environment: check their structure only."""
 
 import re
+import tomllib
 from pathlib import Path
 
 import yaml
@@ -52,3 +53,13 @@ def test_vm_python_dependencies_come_from_the_locked_hashed_requirements():
         if "==" in line and not line.startswith(" "):
             name, version = line.split(" ")[0].split("==")
             assert f'name = "{name}"\nversion = "{version}"' in lock, name
+
+
+def test_requires_python_matches_the_wheels_of_pgserver():
+    lock = tomllib.loads((ROOT / "uv.lock").read_text())
+    pgserver = next(p for p in lock["package"] if p["name"] == "pgserver")
+    assert "sdist" not in pgserver
+    assert {w["url"].rsplit("-", 3)[1] for w in pgserver["wheels"]} == {"cp312"}
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    assert project["requires-python"] == ">=3.12,<3.13"
+    assert "3.12 or newer" not in (ROOT / "README.md").read_text()
