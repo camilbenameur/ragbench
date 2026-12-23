@@ -29,12 +29,13 @@ def test_replaying_the_recorded_answers_gives_the_published_figures():
     assert a["citation_check_failed"]["k"] == 8
     assert u["correct_refusal"]["k"] == 15 and u["correct_refusal"]["n"] == 15
     for text in (
-        "29 of 45",
-        "25 of 45",
-        "refused (5 by the evidence gate, 3 by the model) | 8 of 45",
-        "withheld by the citation checker | 8 of 45",
+        "29 of 45 [0.50, 0.77]",
+        "25 of 45 [0.41, 0.69]",
+        "| Answerable, refused (5 by the evidence gate, 3 by the model) | 8 of 45 |",
+        "| Answerable, withheld by the citation checker | 8 of 45 |",
         "16 answerable questions without an answer",
         "15 of 15",
+        "16 answerable questions without an answer",
         "5 by the evidence gate, 3 by the model",
     ):
         assert text in README

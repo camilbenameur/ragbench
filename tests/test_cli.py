@@ -4,7 +4,7 @@ import logging
 
 import pytest
 
-from ragbench import answer_eval, cli, llm
+from ragbench import answer_eval, cli, llm, retrieve
 from ragbench.embed import HashEmbedder
 from ragbench.llm import BudgetExceeded, LLMResult, Usage
 from ragbench.retrieve import Retriever
@@ -225,3 +225,41 @@ def test_a_failed_live_run_keeps_the_answers_already_recorded(
     partial = out.with_name("records.jsonl.partial")
     assert [r["id"] for r in answer_eval.read_records(partial)] == ["q1"]
     assert out.read_text() == '{"id": "from an older run"}\n'  # the older run is left alone
+
+
+def test_eval_command_honours_split_and_modes(on_test_db):
+    run, questions, tmp = on_test_db
+    out = tmp / "res"
+    code = run("eval", "--questions", questions, "--split", "test", "--modes", "lexical,hybrid",
+               "--bootstrap", 50, "--out", out)  # fmt: skip
+    assert code == 0
+    report = json.loads(next(out.glob("*.json")).read_text())
+    assert report["n_questions"] == 1 and report["publishable"] is True
+    assert list(report["summary"]) == ["lexical", "hybrid"]
+    assert report["summary"]["lexical"]["recall@1"]["mean"] == 1.0
+
+
+def test_retrieve_command_honours_mode_and_passages(on_test_db, indexed_conn):
+    run, questions, tmp = on_test_db
+    out = tmp / "contexts.jsonl"
+    # words that match two articles, so that the three modes have something to disagree on
+    line = json.loads(questions.read_text().splitlines()[0])
+    line["question"] = "salarié travail effectif"
+    questions.write_text(json.dumps(line) + "\n")
+    for mode in retrieve.MODES:
+        code = run("retrieve", "--questions", questions, "--mode", mode, "--passages", 2,
+                   "--out", out)  # fmt: skip
+        assert code == 0
+        record = json.loads(out.read_text())
+        hits = Retriever(indexed_conn, HashEmbedder()).search(line["question"], mode, 2)
+        assert record["mode"] == mode
+        assert [p["article_id"] for p in record["passages"]] == [h.article_id for h in hits]
+
+
+def test_ask_command_applies_the_gate_it_is_given(on_test_db, capsys):
+    run, _, _ = on_test_db
+    question = "durée légale du travail effectif"
+    assert run("ask", "--min-evidence", 2, question) == 0  # no cosine reaches 2
+    assert json.loads(capsys.readouterr().out)["status"] == "refused_no_evidence"
+    assert run("ask", "--min-evidence", -1, question) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "answered"

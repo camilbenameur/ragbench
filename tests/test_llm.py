@@ -56,6 +56,15 @@ def test_guard_blocks_before_the_call_that_could_exceed_the_cap():
     assert inner.calls == 1
 
 
+@pytest.mark.parametrize("system, user", [("x" * 9000, ""), ("", "x" * 9000)])
+def test_the_cap_counts_the_prompt(system, user):
+    inner = Fixed()
+    g = GuardedLLM(inner, CostGuard(2.5, Pricing(1000.0, 1000.0)))  # 1 USD per 1000 tokens
+    with pytest.raises(BudgetExceeded):
+        g.complete(system, user, 1)  # ~3000 prompt tokens, 1 output token
+    assert inner.calls == 0
+
+
 def test_guard_allows_calls_under_the_cap():
     inner = Fixed()
     g = GuardedLLM(inner, CostGuard(10.0, Pricing(1.0, 1.0)))

@@ -42,6 +42,13 @@ def test_apostrophe_variants_are_normalised():
     assert verify_citations(cite("A", "l'employeur prend les mesures"), p) == []
 
 
+def test_hyphen_variants_are_normalised():
+    p = [{"article_id": "A", "text": "fixée à trente-cinq heures"}]
+    for hyphen in "\u2010\u2011\u2012\u2013\u2014\u2015":
+        quote = f"fixée à trente{hyphen}cinq heures"
+        assert verify_citations(cite("A", quote), p) == [], repr(hyphen)
+
+
 def test_unretrieved_article_id_is_rejected():
     probs = verify_citations(cite("LEGIARTI999999999999", "trente-cinq heures"), P)
     assert any("not among the retrieved" in x for x in probs)
@@ -301,6 +308,16 @@ def test_article_number_written_in_the_answer_must_belong_to_a_retrieved_article
     forged = Parsed(False, "Voir L. 3121-27 et aussi L3121-99.", quote)
     probs = verify_citations(forged, passages)
     assert len(probs) == 1 and "L3121-99" in probs[0]
+
+
+@pytest.mark.parametrize("number", ["L.\u202f9999\u201199", "L. 9999\u201099", "l. 9999-99"])
+def test_forged_article_number_is_checked_whatever_the_typography(number):
+    passages = [{**P[0], "display_num": "L. 3121-27"}]
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}]
+    probs = verify_citations(Parsed(False, f"Voir {number}.", quote), passages)
+    assert len(probs) == 1 and number in probs[0]
+    real = number.replace("9999", "3121").replace("99", "27")
+    assert verify_citations(Parsed(False, f"Voir {real}.", quote), passages) == []
 
 
 def test_lowercase_article_id_in_the_answer_is_still_checked():

@@ -71,9 +71,12 @@ def vector(
 ) -> list[Hit]:
     """Cosine nearest neighbours through the HNSW index (score = cosine similarity)."""
     conn.execute(f"SET hnsw.ef_search = {int(max(ef_search, limit))}")
+    # The index serves ORDER BY distance only: PostgreSQL 16 scans the whole table if the tie-break
+    # is in the same ORDER BY, so it is applied to the rows the index returned.
     sql = (
-        f"SELECT {_SELECT}, 1 - (embedding <=> %s) AS score "
-        "FROM passages ORDER BY embedding <=> %s, passage_id LIMIT %s"
+        f"SELECT * FROM (SELECT {_SELECT}, 1 - (embedding <=> %s) AS score "
+        "FROM passages ORDER BY embedding <=> %s LIMIT %s) AS nearest "
+        "ORDER BY score DESC, passage_id"
     )
     return [_hit(r[:-1], r[-1]) for r in conn.execute(sql, (qvec, qvec, limit)).fetchall()]
 

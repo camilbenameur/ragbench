@@ -64,6 +64,26 @@ def test_vector_returns_cosine_similarity_order(indexed_conn):
     assert [x.score for x in hits] == sorted((x.score for x in hits), reverse=True)
 
 
+def test_vector_search_can_use_the_hnsw_index(indexed_conn):
+    # the fixture table is too small for the planner to pick the index by itself; with sequential
+    # scans off it must still find a plan that uses it, which the query's shape can prevent
+    class Spy:
+        def execute(self, sql, params=None):
+            if sql.startswith("SELECT"):
+                self.query = (sql, params)
+            return indexed_conn.execute(sql, params)
+
+    spy = Spy()
+    retrieve.vector(spy, HashEmbedder().embed_queries(["durée légale"])[0], 5)
+    indexed_conn.execute("SET enable_seqscan = off")
+    try:
+        sql, params = spy.query
+        plan = "\n".join(r[0] for r in indexed_conn.execute("EXPLAIN " + sql, params))
+    finally:
+        indexed_conn.execute("RESET enable_seqscan")
+    assert "passages_embedding_hnsw" in plan, plan
+
+
 def test_hybrid_and_modes(indexed_conn):
     r = Retriever(indexed_conn, HashEmbedder())
     for mode in retrieve.MODES:
@@ -124,3 +144,17 @@ def test_evaluation_report_end_to_end(indexed_conn, tmp_path):
     assert len(rep["paired_differences"]) == 3 * len(evaluate.METRIC_NAMES)
     j, m = evaluate.write_report(rep, tmp_path, "t")
     assert j.exists() and "NOT PUBLISHABLE" in m.read_text()
+
+
+def test_run_mode_scores_the_expected_article(indexed_conn):
+    qs = [
+        Question("d1", "durée légale du travail effectif", ["A1"], True, "human", "test"),
+        Question("d2", "préavis licenciement ancienneté", ["A3"], True, "human", "test"),
+        Question("d3", "préavis licenciement ancienneté", ["ZZ"], True, "human", "test"),
+    ]
+    r = Retriever(indexed_conn, HashEmbedder())
+    for mode in retrieve.MODES:
+        rows = evaluate.run_mode(r, qs, mode)
+        assert [x["top10"][0] for x in rows] == ["A1", "A3", "A3"], mode
+        assert [x["recall@1"] for x in rows] == [1.0, 1.0, 0.0], mode
+        assert [x["mrr@10"] for x in rows] == [1.0, 1.0, 0.0], mode

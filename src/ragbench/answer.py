@@ -7,8 +7,8 @@ Flow of `ask`:
 3. build a prompt where the passages are quoted data, never instructions;
 4. parse the model output (JSON), then verify every citation by program:
    - each cited article id must be one of the retrieved passages' article ids;
-   - each quote must be present, after whitespace/case/apostrophe normalisation, in the text of
-     the passages retrieved for that article;
+   - each quote must be present, after whitespace/case/apostrophe/hyphen normalisation, in the
+     text of the passages retrieved for that article;
    - any article id or Labour Code number ("L. 3121-27") written inside the answer text must
      also belong to a retrieved article;
    - an answer without any citation is rejected.
@@ -75,10 +75,10 @@ def _plain_dashes(s: str) -> str:
 
 def _article_numbers(text: str) -> Iterator[tuple[str, str]]:
     """(comparison key, number as written) for every Labour Code number in `text`."""
-    text = _plain_dashes(text)
+    original, text = text, _plain_dashes(text)  # one character for one: the offsets still match
     for m in _NUM_RE.finditer(text):
         letter = m.group(1).upper()
-        yield f"{letter}{m.group(2)}", m.group(0)
+        yield f"{letter}{m.group(2)}", original[m.start() : m.end()]
         end = m.end()
         while more := _NEXT_NUM_RE.match(text, end):
             yield f"{letter}{more.group(1)}", f"{letter}. {more.group(1)}"
