@@ -58,7 +58,7 @@ A question the corpus cannot answer (`test-unans-01`, "Quel est le montant horai
 
 ## Quickstart
 
-Requirements: [uv](https://docs.astral.sh/uv/), Python 3.12 (`.python-version` makes uv pick it; the embedded Postgres, `pgserver`, has no wheel for 3.13 or newer), network access for the first run, and about 2 GB of disk (corpus, the 470 MB embedding model, and PyTorch for CPU). Embedding the 14,389 passages on a CPU is the slow step and no timing is recorded here: split it with `--shard i/n`.
+Requirements: [uv](https://docs.astral.sh/uv/), Python 3.12 (`.python-version` makes uv pick it; the embedded Postgres, `pgserver`, has no wheel for 3.13 or newer), network access for the first run, and about 2 GB of disk (corpus, the 470 MB embedding model, and PyTorch for CPU). The embedded Postgres ships for x86_64 Linux, macOS and x86_64 Windows; on ARM Linux (Docker on Apple Silicon included) it is not installed, so set `DATABASE_URL`. The `embed` extra does not install on an Intel Mac (no PyTorch wheel), and needs macOS 14 or newer on Apple Silicon. Embedding the 14,389 passages on a CPU is the slow step and no timing is recorded here: split it with `--shard i/n`.
 
 ```bash
 uv sync --extra embed --extra api --extra llm

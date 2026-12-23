@@ -58,7 +58,13 @@ def embedded_url(data_dir: Path) -> str:
     """URI of the embedded Postgres in `data_dir/pgdata`, whatever `DATABASE_URL` says."""
     global _server
     if _server is None:
-        import pgserver
+        try:
+            import pgserver
+        except ImportError as e:
+            raise RuntimeError(
+                "the embedded Postgres (`pgserver`) is not installed here; "
+                "set DATABASE_URL to a Postgres with the `vector` extension"
+            ) from e
 
         _server = pgserver.get_server(Path(data_dir) / "pgdata", cleanup_mode=None)
     return _server.get_uri()

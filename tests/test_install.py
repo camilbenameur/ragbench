@@ -7,7 +7,13 @@ import sys
 import tomllib
 from pathlib import Path
 
+import pytest
+from packaging.requirements import Requirement
+
+from ragbench import db
+
 ROOT = Path(__file__).parent.parent
+PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
 
 def test_uv_picks_a_python_the_embedded_postgres_has_wheels_for():
@@ -51,3 +57,22 @@ def test_every_text_file_in_the_package_names_its_encoding():
             if not binary and not any(k.arg == "encoding" for k in node.keywords):
                 missing.append(f"{path.name}:{node.lineno}")
     assert missing == []
+
+
+def test_the_embedded_postgres_is_only_required_where_it_has_wheels():
+    deps = PYPROJECT["project"]["dependencies"]
+    req = next(Requirement(d) for d in deps if d.startswith("pgserver"))
+
+    def wanted(system, machine):
+        env = {"sys_platform": system, "platform_machine": machine}
+        return req.marker is None or req.marker.evaluate(env)
+
+    assert wanted("linux", "x86_64") and wanted("darwin", "arm64") and wanted("win32", "AMD64")
+    assert not wanted("linux", "aarch64")
+
+
+def test_without_the_embedded_postgres_the_error_asks_for_database_url(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "_server", None)
+    monkeypatch.setitem(sys.modules, "pgserver", None)  # makes `import pgserver` fail
+    with pytest.raises(RuntimeError, match="DATABASE_URL"):
+        db.embedded_url(tmp_path)
