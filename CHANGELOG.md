@@ -9,7 +9,8 @@ First tagged version.
 
 ### Added
 - Cited question answering over French labour law, with an evidence gate that refuses a question
-  when the best cosine similarity between it and the retrieved passages is below the threshold.
+  when the best cosine similarity between it and any passage in the index (vector search) is below
+  the threshold.
 - Three retrieval modes (lexical, vector, hybrid with reciprocal rank fusion) and a retrieval
   evaluation with paired confidence intervals (`evals/results/2026-12-07-184014-test.*`).
 - An answer evaluation with gpt-oss-20b on hybrid retrieval

@@ -25,7 +25,7 @@ Vector and hybrid beat lexical on every metric (paired intervals exclude 0); vec
 
 Note (2026-12-23): the published lexical and hybrid figures, and the retrieved passages of the answer run below, come from a lexical query that stemmed the question twice, so that words such as "salarié" or "entreprise" failed to match those same words in the articles. The query is fixed since; none of those figures has been re-run.
 
-Answers from gpt-oss-20b (open weights), served through an OpenAI-compatible endpoint, on hybrid retrieval. The evidence gate is set at 0.87: when the best cosine similarity between the question and the retrieved passages is below it, the question is refused without calling the model.
+Answers from gpt-oss-20b (open weights), served through an OpenAI-compatible endpoint, on hybrid retrieval. The evidence gate is set at 0.87: when the best cosine similarity between the question and any passage in the index (vector search) is below it, the question is refused without calling the model.
 
 | Measure | Result |
 |---|---|
