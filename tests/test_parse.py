@@ -22,14 +22,18 @@ def test_display_number():
 
 def test_legi_keeps_only_in_force_nonempty_articles():
     arts = parse_legi(load("legi_excerpt.json"))
-    assert [a.num for a in arts] == ["L3121-27", "R4312-1"]
+    # L3121-28 is still in force on the date of the text (repeal scheduled later);
+    # L3121-29 has ended and L3121-30 has not started
+    assert [a.num for a in arts] == ["L3121-27", "L3121-28", "R4312-1"]
+    assert (arts[1].state, arts[1].date_end) == ("ABROGE_DIFF", "2027-01-01")
+    assert arts[0].date_end is None
     a = arts[0]
     assert a.id == "LEGIARTI000033020376"
     assert a.display_num == "L. 3121-27"
     assert a.path == ["Partie legislative", "Section 3 : Duree legale et heures supplementaires."]
     assert a.date_start == "2016-08-10"
     assert a.url.endswith("/LEGIARTI000033020376")
-    assert arts[1].text.split("\n")[1] == "1° premier point ;"
+    assert arts[2].text.split("\n")[1] == "1° premier point ;"
 
 
 def test_kali_parses_html_and_filters_state():
