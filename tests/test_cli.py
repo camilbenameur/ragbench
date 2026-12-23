@@ -205,3 +205,17 @@ def test_a_live_answer_eval_without_the_flag_gates_at_the_default(tmp_path, monk
     argv = ["--data", str(tmp_path), "answer-eval", "--questions", str(questions)]
     assert cli.main([*argv, "--out", str(tmp_path / "report")]) == 0
     assert seen == {"cfg": 0.87, "generation": 0.87}
+
+
+@pytest.mark.parametrize(
+    "held,asked,recorded,warned", [(5, 10, 5, True), (9, 5, 5, False), (5, 5, 5, False)]
+)
+def test_answer_records_no_more_passages_than_the_contexts_hold(
+    tmp_path, capsys, held, asked, recorded, warned
+):
+    contexts = [context("q1", passages=held), context("q2", passages=1)]
+    out = answered(tmp_path, contexts, "--passages", str(asked))
+    records = [json.loads(line) for line in out.read_text().splitlines()]
+    assert [r["generation"]["passages"] for r in records] == [recorded, recorded]
+    assert len(records[0]["passages"]) == recorded
+    assert ("warning: --passages" in capsys.readouterr().err) is warned

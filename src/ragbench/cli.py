@@ -365,6 +365,16 @@ def cmd_answer(args) -> int:
         return 1
     llm, pricing = _make_llm(args)
     cfg = AskConfig(n_passages=args.passages, min_evidence=args.min_evidence, pricing=pricing)
+    generation = generation_settings(args)
+    # `retrieve` may have written fewer passages than asked: record what can have been sent
+    held = max(len(c["passages"]) for c in contexts)
+    if held < args.passages:
+        print(
+            f"warning: --passages {args.passages} but no context holds more than {held};"
+            f" recording passages={held}",
+            file=sys.stderr,
+        )
+        generation["passages"] = held
     sink = _sink(args)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     counts: Counter = Counter()
@@ -378,7 +388,7 @@ def cmd_answer(args) -> int:
             a.request_id = log.request_id
             log.set(status=a.status, evidence_score=a.evidence_score)
             log.close()
-            rec = {**c, **answer_fields(a, llm.name), "generation": generation_settings(args)}
+            rec = {**c, **answer_fields(a, llm.name), "generation": generation}
             rec.update(status=a.status, answer=a.answer, citations=a.citations, problems=a.problems)
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             counts[a.status] += 1
