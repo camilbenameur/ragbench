@@ -7,17 +7,19 @@ it is not a throughput design.
 
 from __future__ import annotations
 
+import logging
 import threading
 
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .answer import AskConfig, ask, hit_to_passage
-from .llm import LLM, BudgetExceeded
+from .llm import LLM, BudgetExceeded, LLMError
 from .obslog import StructuredLog
 from .retrieve import MODES, NoEmbedder, Retriever
 
 NO_EMBEDDER_MESSAGE = "this deployment has no embedding model: only mode=lexical is available"
+LLM_FAILED_MESSAGE = "the model server failed to answer"
 
 
 class AskRequest(BaseModel):
@@ -83,6 +85,10 @@ def create_app(
             raise HTTPException(status_code=429, detail=str(e)) from e
         except NoEmbedder as e:
             raise HTTPException(status_code=503, detail=NO_EMBEDDER_MESSAGE) from e
+        except LLMError as e:
+            # the message names the server and quotes its reply: for the operator, not the client
+            logging.getLogger(__name__).error("%s", e)
+            raise HTTPException(status_code=502, detail=LLM_FAILED_MESSAGE) from e
         return a.to_json()
 
     return app

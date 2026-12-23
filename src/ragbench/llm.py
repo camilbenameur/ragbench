@@ -67,6 +67,10 @@ class BudgetExceeded(RuntimeError):
     pass
 
 
+class LLMError(RuntimeError):
+    """The model server failed: no response, an HTTP error or an unreadable body."""
+
+
 class CostGuard:
     """Refuses a call when the worst case of that call would take the total past `max_usd`.
 
@@ -188,19 +192,20 @@ class OpenAICompatLLM:
             **self.extra_body,
         }
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-        r = self.client.post(self.url, json=body, headers=headers)
-        if r.status_code >= 400:
-            raise RuntimeError(f"{self.url} answered HTTP {r.status_code}: {r.text[:300]}")
-        data = r.json()
+        import httpx
+
         try:
-            message = data["choices"][0]["message"]
-        except (KeyError, IndexError, TypeError) as e:
-            raise RuntimeError(f"unexpected response shape from {self.url}") from e
-        # `reasoning_content` (gpt-oss, other reasoning models) is never the answer.
-        text = message.get("content") or ""
-        usage = data.get("usage") or {}
-        return LLMResult(
-            text,
-            Usage(int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))),
-            self.model,
-        )
+            r = self.client.post(self.url, json=body, headers=headers)
+        except httpx.HTTPError as e:
+            raise LLMError(f"no response from {self.url}: {type(e).__name__}: {e}") from e
+        if r.status_code >= 400:
+            raise LLMError(f"{self.url} answered HTTP {r.status_code}: {r.text[:300]}")
+        try:
+            data = r.json()
+            # `reasoning_content` (gpt-oss, other reasoning models) is never the answer.
+            text = data["choices"][0]["message"].get("content") or ""
+            usage = data.get("usage") or {}
+            used = Usage(int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0)))
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as e:
+            raise LLMError(f"unexpected response shape from {self.url}") from e
+        return LLMResult(text, used, self.model)
