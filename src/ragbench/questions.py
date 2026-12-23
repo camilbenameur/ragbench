@@ -15,6 +15,7 @@ One JSON object per line:
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -117,7 +118,9 @@ def append(path: Path, q: Question, known_ids: set[str] | None = None) -> None:
 
 
 def next_id(path: Path, prefix: str = "q") -> str:
-    n = 1
+    """One past the highest number used with `prefix`; counting lines would reuse an id."""
+    used = [0]
     if Path(path).exists():
-        n = len(load(path)) + 1
-    return f"{prefix}{n:03d}"
+        pattern = re.compile(rf"{re.escape(prefix)}(\d+)")
+        used += [int(m[1]) for q in load(path) if (m := pattern.fullmatch(q.id))]
+    return f"{prefix}{max(used) + 1:03d}"
