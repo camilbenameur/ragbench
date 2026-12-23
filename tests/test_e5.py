@@ -112,7 +112,8 @@ def test_the_cache_metadata_records_the_model_revision_and_library_versions(tmp_
     p = tmp_path / "passages.jsonl"
     p.write_text("\n".join(json.dumps(x) for x in passages) + "\n")
     cache = tmp_path / "emb"
-    e = embed.HashEmbedder()
+    e = embed.HashEmbedder()  # stands in for the pinned model
+    e.name, e.revision = embed.MODEL_NAME, embed.MODEL_REVISION
     embed.embed_shard(p, cache, 0, 1, e)
     embed.merge_shards(p, cache, 1)
     meta = json.loads((cache / "meta.json").read_text())

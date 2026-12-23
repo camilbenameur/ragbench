@@ -3,7 +3,8 @@
 The cache is a directory ``data/embeddings`` holding one ``.npy`` file per shard plus a
 ``meta.json`` that records the model, the hash of the passages file and the shard layout. A
 shard is computed independently, so the work can be spread over several processes (see
-``ragbench embed --shard i/n``) and merged afterwards.
+``ragbench embed --shard i/n``) and merged afterwards. Each shard has a ``.json`` next to it
+saying which passages file and model it was computed from.
 """
 
 from __future__ import annotations
@@ -144,13 +145,21 @@ def load_passages(path: Path) -> list[dict]:
 def embed_shard(
     passages_path: Path, cache_dir: Path, shard: int, n_shards: int, embedder: Embedder
 ) -> Path:
+    digest = file_sha256(passages_path)
     passages = load_passages(passages_path)
     lo, hi = shard_bounds(len(passages), shard, n_shards)
     cache_dir.mkdir(parents=True, exist_ok=True)
     vecs = embedder.embed_passages([p["embed_text"] for p in passages[lo:hi]])
     out = cache_dir / f"shard-{shard:03d}-of-{n_shards:03d}.npy"
+    origin = shard_origin(digest, embedder.name, getattr(embedder, "revision", None))
+    out.with_suffix(".json").unlink(missing_ok=True)  # never describes other vectors
     np.save(out, vecs)
+    out.with_suffix(".json").write_text(json.dumps(origin) + "\n")
     return out
+
+
+def shard_origin(passages_sha256: str, model: str, revision: str | None) -> dict:
+    return {"passages_sha256": passages_sha256, "model": model, "revision": revision}
 
 
 def library_versions() -> dict[str, str]:
@@ -170,10 +179,17 @@ def merge_shards(
     model_revision: str | None = MODEL_REVISION,
 ) -> Path:
     passages = load_passages(passages_path)
+    want = shard_origin(file_sha256(passages_path), model_name, model_revision)
     parts = []
     for s in range(n_shards):
         f = cache_dir / f"shard-{s:03d}-of-{n_shards:03d}.npy"
         lo, hi = shard_bounds(len(passages), s, n_shards)
+        origin = f.with_suffix(".json")
+        if not origin.exists() or json.loads(origin.read_text()) != want:
+            raise ValueError(
+                f"{f} was not computed from this passages file with {model_name} at revision "
+                f"{model_revision}; recompute shard {s + 1}/{n_shards}"
+            )
         arr = np.load(f)
         if arr.shape != (hi - lo, DIM):
             raise ValueError(f"{f} has shape {arr.shape}, expected {(hi - lo, DIM)}")
@@ -186,19 +202,30 @@ def merge_shards(
         "libraries": library_versions(),
         "dim": DIM,
         "n": int(mat.shape[0]),
-        "passages_sha256": file_sha256(passages_path),
+        "passages_sha256": want["passages_sha256"],
         "shards": n_shards,
     }
     (cache_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
     return cache_dir / "embeddings.npy"
 
 
-def load_cache(passages_path: Path, cache_dir: Path) -> np.ndarray:
-    """Return the merged embeddings, refusing a cache that belongs to another passages file."""
+def load_cache(
+    passages_path: Path,
+    cache_dir: Path,
+    model_name: str = MODEL_NAME,
+    model_revision: str | None = MODEL_REVISION,
+) -> np.ndarray:
+    """Return the merged embeddings, refusing a cache that belongs to another passages file or
+    was made by another model or revision."""
     meta_path = cache_dir / "meta.json"
     if not meta_path.exists():
         raise FileNotFoundError(f"no embedding cache in {cache_dir}; run `ragbench embed`")
     meta = json.loads(meta_path.read_text())
     if meta["passages_sha256"] != file_sha256(passages_path):
         raise ValueError("embedding cache was built from a different passages.jsonl; re-embed")
+    if (meta.get("model"), meta.get("revision")) != (model_name, model_revision):
+        raise ValueError(
+            f"embedding cache was built with {meta.get('model')} at revision "
+            f"{meta.get('revision')}, not {model_name} at {model_revision}; re-embed"
+        )
     return np.load(cache_dir / "embeddings.npy")
