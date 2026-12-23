@@ -132,3 +132,17 @@ def test_evaluation_report_end_to_end(indexed_conn, tmp_path):
     assert len(rep["paired_differences"]) == 3 * len(evaluate.METRIC_NAMES)
     j, m = evaluate.write_report(rep, tmp_path, "t")
     assert j.exists() and "NOT PUBLISHABLE" in m.read_text()
+
+
+def test_run_mode_scores_the_expected_article(indexed_conn):
+    qs = [
+        Question("d1", "durée légale du travail effectif", ["A1"], True, "human", "test"),
+        Question("d2", "préavis licenciement ancienneté", ["A3"], True, "human", "test"),
+        Question("d3", "préavis licenciement ancienneté", ["ZZ"], True, "human", "test"),
+    ]
+    r = Retriever(indexed_conn, HashEmbedder())
+    for mode in retrieve.MODES:
+        rows = evaluate.run_mode(r, qs, mode)
+        assert [x["top10"][0] for x in rows] == ["A1", "A3", "A3"], mode
+        assert [x["recall@1"] for x in rows] == [1.0, 1.0, 0.0], mode
+        assert [x["mrr@10"] for x in rows] == [1.0, 1.0, 0.0], mode
