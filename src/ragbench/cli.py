@@ -441,6 +441,16 @@ def cmd_answer(args) -> int:
         return 1
     llm, pricing = _make_llm(args)
     cfg = AskConfig(n_passages=args.passages, min_evidence=args.min_evidence, pricing=pricing)
+    generation = generation_settings(args)
+    # `retrieve` may have written fewer passages than asked: record what can have been sent
+    held = max(len(c["passages"]) for c in contexts)
+    if held < args.passages:
+        print(
+            f"warning: --passages {args.passages} but no context holds more than {held};"
+            f" recording passages={held}",
+            file=sys.stderr,
+        )
+        generation["passages"] = held
     sink = _sink(args)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     counts: Counter = Counter()
@@ -456,7 +466,7 @@ def cmd_answer(args) -> int:
             a.request_id = log.request_id
             log.set(status=a.status, evidence_score=a.evidence_score)
             log.close()
-            rec = {**c, **answer_fields(a, llm.name), "generation": generation_settings(args)}
+            rec = {**c, **answer_fields(a, llm.name), "generation": generation}
             rec.update(status=a.status, answer=a.answer, citations=a.citations, problems=a.problems)
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             counts[a.status] += 1
@@ -482,11 +492,42 @@ def cmd_ask(args) -> int:
 
 def cmd_answer_eval(args) -> int:
     from . import answer_eval as ae
+    from .answer import DEFAULT_MIN_EVIDENCE
 
     if args.recorded:
+        if args.record:
+            print("--record is for live runs, it cannot be used with --recorded", file=sys.stderr)
+            return 2
         records = ae.read_records(args.recorded)
+        if args.split:
+            records = [r for r in records if r["split"] == args.split]
+        if not records:
+            print("no question to evaluate", file=sys.stderr)
+            return 1
         meta = {"source": f"recorded: {args.recorded}"}
+        # the gate each record was made with; records without settings used the default
+        gates = {
+            (r.get("generation") or {}).get("min_evidence", DEFAULT_MIN_EVIDENCE) for r in records
+        }
+        if args.min_evidence is not None:
+            settings = [r.get("generation") or {} for r in records]
+            recorded = {g["min_evidence"] for g in settings if "min_evidence" in g}
+            meta["gate_override"] = (
+                f"--min-evidence {args.min_evidence} at replay (recorded with: "
+                f"{', '.join(map(str, sorted(recorded))) or 'not recorded'})"
+            )
+        elif len(gates) > 1:
+            print(
+                f"records were made with different gates ({', '.join(map(str, sorted(gates)))}):"
+                " pass --min-evidence",
+                file=sys.stderr,
+            )
+            return 2
+        else:
+            args.min_evidence = gates.pop()
     else:
+        if args.min_evidence is None:
+            args.min_evidence = DEFAULT_MIN_EVIDENCE
         ids = {
             json.loads(line)["article_id"] for line in _passages_path(args).open(encoding="utf-8")
         }
@@ -724,7 +765,8 @@ def main(argv: list[str] | None = None) -> int:
     ae_.add_argument("--tag", default="")
     ae_.add_argument("--upload-reports", action="store_true", help="also upload to the S3 emulator")
     generation_opts(ae_)
-    ae_.set_defaults(func=cmd_answer_eval)
+    # None = not given: a replay then uses the gate stored in the records
+    ae_.set_defaults(func=cmd_answer_eval, min_evidence=None)
     sv = sub.add_parser("serve", help="run the HTTP API")
     sv.add_argument("--host", default="127.0.0.1")
     sv.add_argument("--port", type=int, default=8000)

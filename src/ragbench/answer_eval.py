@@ -169,6 +169,7 @@ def render_markdown(r: dict) -> str:
         f"- LLM: {', '.join(r['llms'])}; evidence gate: best cosine >= {r['min_evidence']}; "
         f"code commit: {r.get('git_commit')}",
         f"- source: {r.get('source', 'n/a')}",
+        *([f"- evidence gate set by {r['gate_override']}"] if r.get("gate_override") else []),
         *(
             [f"- generation settings: {json.dumps(g, sort_keys=True)}" for g in r["generation"]]
             if r.get("generation")

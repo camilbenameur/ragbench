@@ -8,6 +8,7 @@ before the next request that needs it; the request that discovers the loss answe
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable
 
@@ -18,11 +19,12 @@ from pydantic import BaseModel, Field
 
 from . import __version__
 from .answer import AskConfig, ask, hit_to_passage
-from .llm import LLM, BudgetExceeded
+from .llm import LLM, BudgetExceeded, provider_errors
 from .obslog import StructuredLog, question_fingerprint
 from .retrieve import MODES, NoEmbedder, Retriever
 
 NO_EMBEDDER_MESSAGE = "this deployment has no embedding model: only mode=lexical is available"
+LLM_FAILED_MESSAGE = "the model server failed to answer"
 
 
 class AskRequest(BaseModel):
@@ -112,6 +114,11 @@ def create_app(
             raise HTTPException(status_code=429, detail=str(e)) from e
         except NoEmbedder as e:
             raise HTTPException(status_code=503, detail=NO_EMBEDDER_MESSAGE) from e
+        except provider_errors() as e:
+            # names the server and may quote its reply: for the operator, not the client
+            server = getattr(e, "llm_url", llm.name)
+            logging.getLogger(__name__).error("%s: %s: %s", server, type(e).__name__, e)
+            raise HTTPException(status_code=502, detail=LLM_FAILED_MESSAGE) from e
         return a.to_json()
 
     return app

@@ -3,6 +3,7 @@ import threading
 import tomllib
 from pathlib import Path
 
+import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
@@ -13,7 +14,7 @@ from ragbench import api, cli, db
 from ragbench.answer import AskConfig
 from ragbench.api import create_app
 from ragbench.embed import HashEmbedder
-from ragbench.llm import BudgetExceeded, StubLLM
+from ragbench.llm import BudgetExceeded, OpenAICompatLLM, StubLLM
 from ragbench.obslog import StructuredLog
 from ragbench.retrieve import Retriever
 
@@ -253,3 +254,35 @@ def test_a_slow_log_mirror_does_not_hold_the_request_lock():
         search.join()
         if probe.ident:
             probe.join()
+
+
+def _refused(request):
+    raise httpx.ConnectError("connection refused", request=request)
+
+
+def _too_slow(request):
+    raise httpx.ReadTimeout("timed out", request=request)
+
+
+@pytest.mark.parametrize(
+    "server",
+    [
+        _refused,
+        _too_slow,
+        lambda request: httpx.Response(503, text="secret-body: loading the model"),
+        lambda request: httpx.Response(200, text="<html>secret-body</html>"),
+        lambda request: httpx.Response(200, json={"choices": [{"message": {"content": [1]}}]}),
+    ],
+    ids=["unreachable", "timeout", "http-503", "html-200", "content-not-text"],
+)
+def test_ask_answers_502_when_the_model_server_fails(indexed_conn, server, caplog):
+    model = OpenAICompatLLM(
+        "http://model.internal:8080/v1",
+        "m",
+        client=httpx.Client(transport=httpx.MockTransport(server)),
+        retry_delays=(),
+    )
+    app = create_app(Retriever(indexed_conn, HashEmbedder()), model, AskConfig(min_evidence=-1.0))
+    r = TestClient(app).post("/ask", json={"question": "durée légale du travail"})
+    assert r.status_code == 502 and r.json() == {"detail": "the model server failed to answer"}
+    assert "model.internal" in caplog.text

@@ -349,9 +349,11 @@ def test_an_answer_without_usage_is_charged_the_worst_case(usage):
 def test_a_refused_request_is_not_charged(failure):
     import httpx
 
+    from ragbench.llm import LLMError
+
     if failure.isdigit():
         g = _capped(lambda r: httpx.Response(int(failure), text="no"))
-        expected = RuntimeError
+        expected = LLMError
     else:
         expected = getattr(httpx, failure)
         g = _capped(_raises(expected))

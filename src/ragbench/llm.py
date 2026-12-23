@@ -85,6 +85,24 @@ class BudgetExceeded(RuntimeError):
     pass
 
 
+class LLMError(RuntimeError):
+    """The model server failed: no response, an HTTP error or an unreadable body."""
+
+
+class LLMError(RuntimeError):
+    """The model server answered with an HTTP error or a body that cannot be read."""
+
+
+def provider_errors() -> tuple[type[Exception], ...]:
+    """What a failed call to a model server raises. A request that got no answer keeps its httpx
+    type, so that logs tell a refused connection from a timeout."""
+    try:
+        import httpx
+    except ImportError:  # no `llm` extra: no server to fail
+        return (LLMError,)
+    return (LLMError, httpx.HTTPError, httpx.InvalidURL)
+
+
 class CostGuard:
     """Refuses a call when the worst case of that call would take the total past `max_usd`.
 
@@ -291,25 +309,24 @@ class OpenAICompatLLM:
             httpx.UnsupportedProtocol,
             httpx.InvalidURL,
         ) as e:
+            e.llm_url = self.public_url
             _not_billed(e)
             raise
+        except httpx.HTTPError as e:
+            e.llm_url = self.public_url
+            raise
         if r.status_code >= 400:
-            error = RuntimeError(
-                f"{self.public_url} answered HTTP {r.status_code}: {r.text[:300]}"
-            )
+            error = LLMError(f"{self.public_url} answered HTTP {r.status_code}: {r.text[:300]}")
             raise _not_billed(error) if r.status_code < 500 else error
         try:
             data = r.json()
-            message = data["choices"][0]["message"]
-        except (ValueError, KeyError, IndexError, TypeError) as e:
-            raise RuntimeError(f"unexpected response shape from {self.public_url}") from e
-        # `reasoning_content` (gpt-oss, other reasoning models) is never the answer.
-        text = message.get("content") or ""
-        usage = data.get("usage") or {}
-        counts = (usage.get("prompt_tokens"), usage.get("completion_tokens"))
-        return LLMResult(
-            text,
-            Usage(*(int(n or 0) for n in counts)),
-            self.model,
-            usage_reported=None not in counts,
-        )
+            # `reasoning_content` (gpt-oss, other reasoning models) is never the answer.
+            text = data["choices"][0]["message"].get("content") or ""
+            usage = data.get("usage") or {}
+            counts = (usage.get("prompt_tokens"), usage.get("completion_tokens"))
+            used = Usage(*(int(n or 0) for n in counts))
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as e:
+            raise LLMError(f"unexpected response shape from {self.public_url}") from e
+        if not isinstance(text, str):
+            raise LLMError(f"unexpected response shape from {self.public_url}: content is not text")
+        return LLMResult(text, used, self.model, usage_reported=None not in counts)
