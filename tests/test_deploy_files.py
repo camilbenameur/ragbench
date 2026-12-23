@@ -21,6 +21,9 @@ def test_compose_wires_the_api_to_a_pgvector_database():
 def test_dockerfile_installs_locked_dependencies_and_serves():
     text = (ROOT / "Dockerfile").read_text()
     assert "uv sync --frozen" in text and 'CMD ["ragbench", "serve"' in text
+    # `serve --provider openai-compat` needs httpx, which only the llm extra brings
+    sync = next(line for line in text.splitlines() if "uv sync" in line)
+    assert "--extra llm" in sync
     assert "API_KEY" not in text  # no secret baked in the image
 
 
