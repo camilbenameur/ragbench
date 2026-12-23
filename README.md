@@ -13,6 +13,8 @@
 
 ## Results
 
+The retrieval figures and the recorded answers below date from 2026-12-07. The code has changed since in ways that alter what is retrieved, and they have not been measured again: lexical query words are no longer stemmed twice, the Code du travail is read with its paragraphs, lists and tables, table text is no longer lost or shifted, and articles with a repeal scheduled for later are included (14,753 passages instead of 14,389).
+
 Retrieval on the 60-question test set (45 answerable questions; article level; 95% bootstrap intervals):
 
 | Mode | recall@5 | recall@10 | MRR@10 | latency p50 / p95 (ms) |
@@ -58,7 +60,7 @@ A question the corpus cannot answer (`test-unans-01`, "Quel est le montant horai
 
 ## Quickstart
 
-Requirements: [uv](https://docs.astral.sh/uv/), Python 3.12 or newer, network access for the first run, and about 2 GB of disk (corpus, the 470 MB embedding model, and PyTorch for CPU). Embedding the 14,389 passages on a CPU is the slow step and no timing is recorded here: split it with `--shard i/n`.
+Requirements: [uv](https://docs.astral.sh/uv/), Python 3.12 or newer, network access for the first run, and about 2 GB of disk (corpus, the 470 MB embedding model, and PyTorch for CPU). Embedding the 14,753 passages on a CPU is the slow step and no timing is recorded here: split it with `--shard i/n`.
 
 ```bash
 uv sync --extra embed --extra api --extra llm
