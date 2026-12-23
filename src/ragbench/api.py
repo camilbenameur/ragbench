@@ -62,11 +62,12 @@ def create_app(
                     with log.step("retrieve", mode=mode):
                         hits = retriever.search(q, mode, limit=limit)
                     log.set(mode=mode, n_hits=len(hits))
-                    log.close()
                 else:
                     hits = retriever.search(q, mode, limit=limit)
         except NoEmbedder as e:
             raise HTTPException(status_code=503, detail=NO_EMBEDDER_MESSAGE) from e
+        if log:
+            log.close()  # outside the lock: a slow log mirror must not stall other requests
         return {
             "mode": mode,
             "results": [

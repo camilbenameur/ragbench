@@ -2,6 +2,8 @@
 real AWS; `tests/integration` runs the same operations against Floci after `terraform apply`."""
 
 import json
+import socket
+import time
 from decimal import Decimal
 from pathlib import Path
 
@@ -252,6 +254,17 @@ def test_dynamo_mirror_swallows_and_counts_errors(cfg, capsys):
     m.write({"request_id": "y"})
     assert m.failures == 2
     assert capsys.readouterr().err.count("request log to DynamoDB failed") == 1
+
+
+def test_a_hung_emulator_holds_a_log_write_for_seconds_not_minutes():
+    """A listening socket that never replies: the request that is being logged waits for this."""
+    with socket.create_server(("127.0.0.1", 0)) as hung:
+        url = f"http://127.0.0.1:{hung.getsockname()[1]}"
+        mirror = aws.DynamoRequestLog(aws.AwsConfig.from_env({"AWS_ENDPOINT_URL": url}))
+        t0 = time.perf_counter()
+        mirror.write({"request_id": "x"})
+    assert mirror.failures == 1
+    assert time.perf_counter() - t0 < 10
 
 
 # ---------------------------------------------------------------- Secrets and status

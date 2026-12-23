@@ -1,3 +1,5 @@
+import threading
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -98,3 +100,43 @@ def test_ask_answers_429_when_the_spending_cap_is_reached(indexed_conn):
     )
     r = TestClient(app).post("/ask", json={"question": "durée légale du travail"})
     assert r.status_code == 429 and "cap" in r.json()["detail"]
+
+
+def test_a_slow_log_mirror_does_not_hold_the_request_lock():
+    writing, release = threading.Event(), threading.Event()
+
+    class SlowMirror:
+        def write(self, _record):
+            writing.set()
+            release.wait(30)
+
+    class Conn:
+        def execute(self, *a):
+            return self
+
+        def fetchone(self):
+            return (1,)
+
+    class NoHits:
+        conn = Conn()
+
+        def search(self, q, mode, limit):
+            return []
+
+    client = TestClient(
+        create_app(NoHits(), StubLLM(), sink=StructuredLog(None, mirrors=[SlowMirror()]))
+    )
+    search = threading.Thread(target=client.get, args=("/search?q=heures",))
+    health: list[int] = []
+    probe = threading.Thread(target=lambda: health.append(client.get("/healthz").status_code))
+    search.start()
+    try:
+        assert writing.wait(5)
+        probe.start()
+        probe.join(5)
+        assert health == [200]  # answered while the mirror was still writing
+    finally:
+        release.set()
+        search.join()
+        if probe.ident:
+            probe.join()
