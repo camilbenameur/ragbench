@@ -359,7 +359,7 @@ def cmd_answer(args) -> int:
     """Generation only, from contexts written by `retrieve`: gate, model, citation check."""
     from .answer import AskConfig, answer_from_context
     from .answer_eval import answer_fields
-    from .obslog import RequestLog
+    from .obslog import RequestLog, question_fingerprint
 
     contexts = [json.loads(line) for line in args.contexts.open() if line.strip()]
     if not contexts:
@@ -373,7 +373,9 @@ def cmd_answer(args) -> int:
     with args.out.open("w") as f:
         for c in contexts:
             log = RequestLog(sink, "answer")
-            log.set(llm=llm.name)
+            log.set(**question_fingerprint(c["question"]), llm=llm.name)
+            if sink and sink.log_text:
+                log.set(question=c["question"])
             a = answer_from_context(
                 c["question"], c["passages"][: args.passages], c["evidence_score"], llm, cfg, log
             )

@@ -369,3 +369,20 @@ def test_retrieve_then_answer_from_contexts_matches_a_live_ask(indexed_conn, tmp
     from ragbench.answer_eval import read_records, score_records
 
     assert score_records(read_records(out), -1)["status_counts"]["answered"] == 1
+
+
+@pytest.mark.parametrize("flags", [[], ["--log-text"]])
+def test_answer_logs_the_fingerprint_and_the_text_only_on_request(tmp_path, flags):
+    from ragbench import cli
+
+    ctx = tmp_path / "contexts.jsonl"
+    ctx.write_text(
+        json.dumps({"id": "t1", "question": "Question ?", "evidence_score": None, "passages": []})
+        + "\n"
+    )
+    log = tmp_path / "log.jsonl"
+    argv = ["answer", "--contexts", str(ctx), "--out", str(tmp_path / "a.jsonl")]
+    assert cli.main([*argv, "--log", str(log), *flags]) == 0
+    line = json.loads(log.read_text())
+    assert line["question_len"] == 10 and len(line["question_sha256"]) == 12
+    assert line.get("question") == ("Question ?" if flags else None)

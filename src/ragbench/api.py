@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from . import __version__
 from .answer import AskConfig, ask, hit_to_passage
 from .llm import LLM, BudgetExceeded
-from .obslog import StructuredLog
+from .obslog import StructuredLog, question_fingerprint
 from .retrieve import MODES, NoEmbedder, Retriever
 
 NO_EMBEDDER_MESSAGE = "this deployment has no embedding model: only mode=lexical is available"
@@ -57,17 +57,27 @@ def create_app(
         if mode not in MODES:
             raise HTTPException(status_code=422, detail=f"mode must be one of {list(MODES)}")
         log = sink.request("search") if sink else None
+        if log:
+            log.set(**question_fingerprint(q), mode=mode)
+            if sink.log_text:
+                log.set(question=q)
         try:
             with lock:
                 if log:
                     with log.step("retrieve", mode=mode):
                         hits = retriever.search(q, mode, limit=limit)
-                    log.set(mode=mode, n_hits=len(hits))
-                    log.close()
+                    log.set(n_hits=len(hits))
                 else:
                     hits = retriever.search(q, mode, limit=limit)
-        except NoEmbedder as e:
-            raise HTTPException(status_code=503, detail=NO_EMBEDDER_MESSAGE) from e
+        except Exception as e:
+            if log:
+                log.set(error=type(e).__name__)
+            if isinstance(e, NoEmbedder):
+                raise HTTPException(status_code=503, detail=NO_EMBEDDER_MESSAGE) from e
+            raise
+        finally:
+            if log:
+                log.close()
         return {
             "mode": mode,
             "results": [
