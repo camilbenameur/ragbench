@@ -61,7 +61,8 @@ class _Table:
 
     def end_cell(self) -> None:
         if self.cell is not None and self.row is not None:
-            text = normalize_space(" ".join(self.cell))
+            # newlines of the HTML source are only spaces: a row must stay on one line
+            text = " ".join(" ".join(self.cell).split())
             self._fill_from_above()
             if self.rowspan > 1:
                 for j in range(len(self.row), len(self.row) + self.colspan):

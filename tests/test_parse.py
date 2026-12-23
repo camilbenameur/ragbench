@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ragbench.htmltext import html_to_text, render_table
+from ragbench.htmltext import html_to_lines, html_to_text, render_table
 from ragbench.parse import display_number, parse_kali, parse_legi
 
 FIX = Path(__file__).parent / "fixtures"
@@ -140,6 +140,16 @@ def test_grid_keeps_text_cells_unmarked_rows_and_footnotes():
         "Autre : Filière 2.3",
         "Voir note",
     ]
+
+
+def test_a_row_stays_on_one_line_when_the_html_source_wraps():
+    html = (
+        "<table><tr><th>Facteur\n de risque</th><th>Seuil</th></tr>"
+        "<tr><td>Travail\n\t de nuit</td><td>\n 100 nuits\n par an</td></tr></table>"
+    )
+    lines, table_lines = html_to_lines(html)
+    assert lines == ["Facteur de risque : Travail de nuit ; Seuil : 100 nuits par an"]
+    assert table_lines == [0]
 
 
 CORPUS = Path(__file__).parent.parent / "data" / "raw"
