@@ -7,8 +7,8 @@ Flow of `ask`:
 3. build a prompt where the passages are quoted data, never instructions;
 4. parse the model output (JSON), then verify every citation by program:
    - each cited article id must be one of the retrieved passages' article ids;
-   - each quote must be present, after whitespace/case/apostrophe normalisation, in the text of
-     the passages retrieved for that article;
+   - each quote must be present, after whitespace/case/apostrophe/hyphen normalisation, in the
+     text of the passages retrieved for that article;
    - any article id or Labour Code number ("L. 3121-27") written inside the answer text must
      also belong to a retrieved article;
    - an answer without any citation is rejected.
@@ -62,7 +62,9 @@ _ID_RE = re.compile(r"\b(?:LEGIARTI|KALIARTI)\d{12}\b", re.IGNORECASE)
 _NUM_RE = re.compile(
     r"\b([LRD])\.?\s?(\d{4}[-\u2010-\u2013]\d+(?:[-\u2010-\u2013]\d+)*)\b", re.IGNORECASE
 )
-_HYPHENS = str.maketrans(dict.fromkeys(map(chr, range(0x2010, 0x2014)), "-"))
+# Typographic hyphens and dashes (U+2010 to U+2015), folded to "-". NFKC never gives "-": it maps
+# the non-breaking hyphen U+2011 to U+2010.
+_HYPHENS = str.maketrans(dict.fromkeys(map(chr, range(0x2010, 0x2016)), "-"))
 
 
 def _num_key(letter: str, number: str) -> str:
@@ -97,7 +99,7 @@ def build_prompt_from_passages(question: str, passages: list[dict]) -> tuple[str
 
 def _norm(s: str) -> str:
     s = unicodedata.normalize("NFKC", s).casefold()
-    s = s.replace("’", "'").replace("‘", "'").replace(" ", " ")
+    s = s.replace("’", "'").replace("‘", "'").replace(" ", " ").translate(_HYPHENS)
     return " ".join(s.split())
 
 

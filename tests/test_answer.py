@@ -42,6 +42,13 @@ def test_apostrophe_variants_are_normalised():
     assert verify_citations(cite("A", "l'employeur prend les mesures"), p) == []
 
 
+def test_hyphen_variants_are_normalised():
+    p = [{"article_id": "A", "text": "fixée à trente-cinq heures"}]
+    for hyphen in "\u2010\u2011\u2012\u2013\u2014\u2015":
+        quote = f"fixée à trente{hyphen}cinq heures"
+        assert verify_citations(cite("A", quote), p) == [], repr(hyphen)
+
+
 def test_unretrieved_article_id_is_rejected():
     probs = verify_citations(cite("LEGIARTI999999999999", "trente-cinq heures"), P)
     assert any("not among the retrieved" in x for x in probs)
