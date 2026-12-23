@@ -103,6 +103,18 @@ def test_an_index_without_bm25_statistics_answers_503_to_the_bm25_modes(indexed_
         indexed_conn.execute("COMMENT ON TABLE passages IS 'bm25'")
 
 
+def test_a_deployment_without_a_reranker_answers_503_to_the_rerank_modes(indexed_conn):
+    retriever = Retriever(indexed_conn, HashEmbedder())
+    search = TestClient(create_app(retriever, StubLLM()))
+    ask = TestClient(create_app(retriever, StubLLM(), AskConfig(mode="hybrid-rerank")))
+    for r in (
+        search.get("/search", params={"q": "durée légale", "mode": "vector-rerank"}),
+        search.get("/search", params={"q": "durée légale", "mode": "hybrid-bm25-rerank"}),
+        ask.post("/ask", json={"question": "Quelle est la durée légale ?"}),
+    ):
+        assert r.status_code == 503 and "no reranker" in r.json()["detail"]
+
+
 def test_ask_answers_429_when_the_spending_cap_is_reached(indexed_conn):
     class OverBudget:
         name = "over-budget"

@@ -14,6 +14,7 @@ from pathlib import Path
 from . import embed as embed_mod
 from . import fetch as fetch_mod
 from . import questions as qmod
+from . import rerank as rerank_mod
 from . import retrieve as retrieve_mod
 from .chunk import chunk_all
 from .parse import load_articles
@@ -117,12 +118,18 @@ def _retriever(args, modes: Iterable[str] = ("hybrid",)):
     from . import db
 
     specs = [retrieve_mod.mode_spec(m) for m in modes]
-    emb = None
+    emb = reranker = None
     if any("vector" in s.rankers for s in specs):
         emb = (
             embed_mod.HashEmbedder()
             if args.fake_embedder
             else embed_mod.E5Embedder(threads=args.threads)
+        )
+    if any(s.rerank for s in specs):
+        reranker = (
+            rerank_mod.OverlapReranker()
+            if args.fake_embedder
+            else rerank_mod.CrossEncoderReranker(threads=args.threads)
         )
     return retrieve_mod.Retriever(
         db.connect(args.data),
@@ -130,6 +137,7 @@ def _retriever(args, modes: Iterable[str] = ("hybrid",)):
         rrf_k=args.rrf_k,
         bm25_k1=args.bm25_k1,
         bm25_b=args.bm25_b,
+        reranker=reranker,
     )
 
 

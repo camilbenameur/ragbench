@@ -2,13 +2,15 @@ import math
 from collections import Counter
 from itertools import combinations
 
+import numpy as np
 import pytest
 
 from conftest import make_passages
 from ragbench import db, evaluate, retrieve
 from ragbench.embed import HashEmbedder
 from ragbench.questions import Question
-from ragbench.retrieve import Hit, Mode, Retriever, rrf, to_articles
+from ragbench.rerank import OverlapReranker
+from ragbench.retrieve import Hit, Mode, NoReranker, Retriever, rrf, to_articles
 
 
 def h(pid, art=None):
@@ -71,6 +73,15 @@ def test_the_published_modes_keep_their_meaning():
     assert retrieve.MODES["lexical"] == Mode(("lexical",))
     assert retrieve.MODES["vector"] == Mode(("vector",))
     assert retrieve.MODES["hybrid"] == Mode(("lexical", "vector"))
+
+
+def test_every_first_stage_has_a_rerank_mode():
+    first_stages = {name: m for name, m in retrieve.MODES.items() if not m.rerank}
+    assert set(first_stages) == {"lexical", "vector", "hybrid", "bm25", "hybrid-bm25"}
+    for name, m in first_stages.items():
+        assert retrieve.MODES[f"{name}-rerank"] == Mode(m.rankers, rerank=True)
+    assert len(retrieve.MODES) == 2 * len(first_stages)
+    assert not any("+" in name for name in retrieve.MODES)  # a query string turns it into a space
 
 
 def _python_bm25(conn, query, k1, b):
@@ -168,8 +179,60 @@ def test_hybrid_bm25_fuses_bm25_with_the_vector_ranking(indexed_conn):
     assert [h.passage_id for h in expected] != [h.passage_id for h in r.rank(q, "vector")]
 
 
+class _Reversing:
+    """Scores the passages in the reverse of the order it receives, and records what it read."""
+
+    name = "reversing"
+
+    def score(self, query, texts):
+        self.query, self.texts = query, texts
+        return np.arange(len(texts), dtype=np.float32)
+
+
+def _ids(hits):
+    return [h.passage_id for h in hits]
+
+
+@pytest.mark.parametrize("mode", ["vector", "hybrid", "hybrid-bm25"])
+def test_rerank_reorders_the_best_passages_and_drops_the_others(indexed_conn, mode):
+    rr = _Reversing()
+    r = Retriever(indexed_conn, HashEmbedder(), reranker=rr, rerank_depth=3)
+    q = "durée du travail du salarié"
+    head = r.search(q, mode)[:3]
+    hits = r.search(q, f"{mode}-rerank")
+    assert _ids(hits) == _ids(head)[::-1]
+    assert [h.score for h in hits] == [2.0, 1.0, 0.0]
+    assert rr.query == q
+    # the model reads the indexed text, which carries the article number
+    by_id = {p["passage_id"]: p["embed_text"] for p in make_passages()}
+    assert rr.texts == [by_id[pid] for pid in _ids(head)]
+    assert _ids(r.search(q, f"{mode}-rerank", limit=1)) == _ids(head)[::-1][:1]
+
+
+def test_rerank_keeps_the_first_stage_order_on_ties(indexed_conn):
+    class Flat:
+        name = "flat"
+
+        def score(self, query, texts):
+            return np.zeros(len(texts))
+
+    q = "durée du travail du salarié"
+    r = Retriever(indexed_conn, HashEmbedder(), reranker=Flat())
+    assert _ids(r.search(q, "vector-rerank")) == _ids(r.search(q, "vector"))
+
+
+def test_rerank_of_an_empty_first_stage_does_not_call_the_model(indexed_conn):
+    r = Retriever(indexed_conn, None, reranker=object())
+    assert r.search("zyzzyva", "lexical-rerank") == []
+
+
+def test_a_rerank_mode_needs_a_reranker(indexed_conn):
+    with pytest.raises(NoReranker):
+        Retriever(indexed_conn, HashEmbedder()).search("durée du travail", "vector-rerank")
+
+
 def test_hybrid_and_modes(indexed_conn):
-    r = Retriever(indexed_conn, HashEmbedder())
+    r = Retriever(indexed_conn, HashEmbedder(), reranker=OverlapReranker())
     for mode in retrieve.MODES:
         assert to_articles(r.search("congé annuel deux jours et demi par mois", mode))[0] == "A2"
     try:
@@ -213,7 +276,7 @@ def test_hybrid_fuses_two_rankings_that_disagree(indexed_conn):
 
 
 def test_evaluation_report_end_to_end(indexed_conn, tmp_path):
-    r = Retriever(indexed_conn, HashEmbedder())
+    r = Retriever(indexed_conn, HashEmbedder(), reranker=OverlapReranker())
     qs = [
         Question("d1", "durée légale du travail effectif", ["A1"], True, "draft-dev", "dev"),
         Question("d2", "préavis licenciement ancienneté", ["A3"], True, "draft-dev", "dev"),

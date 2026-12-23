@@ -1,7 +1,8 @@
 """Retrieval modes over the same passages table.
 
 A mode is one first-stage ranker (`lexical` = ts_rank, `bm25`, `vector`), or two of them fused with
-RRF (`hybrid`, `hybrid-bm25`).
+RRF (`hybrid`, `hybrid-bm25`). With `-rerank` after its name, a cross-encoder then reorders the best
+`rerank_depth` passages of that first stage and the others are dropped.
 
 Every mode returns passages ranked best first. `to_articles` collapses passages to articles
 (first, i.e. best, passage per article wins), because questions are annotated with article ids.
@@ -10,17 +11,19 @@ Every mode returns passages ranked best first. `to_articles` collapses passages 
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import psycopg
 
 from .embed import Embedder
+from .rerank import Reranker
 
 DEFAULT_BM25_K1 = 1.2
 DEFAULT_BM25_B = 0.75
 DEFAULT_RRF_K = 60
 DEFAULT_CANDIDATES = 100  # passages taken from each ranker before fusion
+DEFAULT_RERANK_DEPTH = 30  # passages read by the cross-encoder
 
 _SELECT = "passage_id, article_id, source, display_num, text, path"
 
@@ -33,21 +36,29 @@ class NoBM25(RuntimeError):
     """The BM25 tables are absent, or older than the `passages` table."""
 
 
+class NoReranker(RuntimeError):
+    """A rerank mode was asked of a retriever built without a cross-encoder."""
+
+
 @dataclass(frozen=True)
 class Mode:
-    """The first-stage rankers of a retrieval mode; two of them are fused with RRF."""
+    """The first-stage rankers of a retrieval mode (two are fused with RRF), then reranking."""
 
     rankers: tuple[str, ...]
+    rerank: bool = False
 
 
 # `lexical`, `vector` and `hybrid` are the modes of the published 2026-12-07 report. A mode name has
 # no `+`: a query string would turn it into a space.
-MODES = {
-    "lexical": Mode(("lexical",)),
-    "vector": Mode(("vector",)),
-    "hybrid": Mode(("lexical", "vector")),
-    "bm25": Mode(("bm25",)),
-    "hybrid-bm25": Mode(("bm25", "vector")),
+_FIRST_STAGES = {
+    "lexical": ("lexical",),
+    "vector": ("vector",),
+    "hybrid": ("lexical", "vector"),
+    "bm25": ("bm25",),
+    "hybrid-bm25": ("bm25", "vector"),
+}
+MODES = {name: Mode(rankers) for name, rankers in _FIRST_STAGES.items()} | {
+    f"{name}-rerank": Mode(rankers, rerank=True) for name, rankers in _FIRST_STAGES.items()
 }
 
 
@@ -160,6 +171,8 @@ class Retriever:
         candidates: int = DEFAULT_CANDIDATES,
         bm25_k1: float = DEFAULT_BM25_K1,
         bm25_b: float = DEFAULT_BM25_B,
+        reranker: Reranker | None = None,
+        rerank_depth: int = DEFAULT_RERANK_DEPTH,
     ):
         self.conn = conn
         self.embedder = embedder
@@ -167,6 +180,8 @@ class Retriever:
         self.candidates = candidates
         self.bm25_k1 = bm25_k1
         self.bm25_b = bm25_b
+        self.reranker = reranker
+        self.rerank_depth = rerank_depth
 
     def _qvec(self, query: str) -> np.ndarray:
         if self.embedder is None:
@@ -183,14 +198,39 @@ class Retriever:
             return vector(self.conn, self._qvec(query), self.candidates)
         raise ValueError(f"unknown ranker {ranker!r}")
 
-    def combine(self, spec: Mode, rankings: dict[str, list[Hit]], limit: int) -> list[Hit]:
-        """The best `limit` passages of rankings that are already computed, fused if two."""
+    def combine(
+        self, query: str, spec: Mode, rankings: dict[str, list[Hit]], limit: int
+    ) -> list[Hit]:
+        """The best `limit` passages of rankings that are already computed: fusion, then reranking."""
         lists = [rankings[r] for r in spec.rankers]
-        return (lists[0] if len(lists) == 1 else rrf(lists, self.rrf_k))[:limit]
+        hits = lists[0] if len(lists) == 1 else rrf(lists, self.rrf_k)
+        return (self._rerank(query, hits) if spec.rerank else hits)[:limit]
+
+    def _rerank(self, query: str, hits: list[Hit]) -> list[Hit]:
+        """Cross-encoder order of the first `rerank_depth` hits; the others are dropped.
+
+        The model reads `embed_text` (section titles and article number, then the text), like the
+        first-stage rankers: `text` alone does not say which article it is.
+        """
+        if self.reranker is None:
+            raise NoReranker("this mode needs a reranker")
+        head = hits[: self.rerank_depth]
+        if not head:
+            return []
+        texts = dict(
+            self.conn.execute(
+                "SELECT passage_id, embed_text FROM passages WHERE passage_id = ANY(%s)",
+                ([h.passage_id for h in head],),
+            ).fetchall()
+        )
+        scores = self.reranker.score(query, [texts[h.passage_id] for h in head])
+        order = sorted(range(len(head)), key=lambda i: (-scores[i], i))  # ties keep their order
+        return [replace(head[i], score=float(scores[i])) for i in order]
 
     def search(self, query: str, mode: str, limit: int = 10) -> list[Hit]:
+        """The best `limit` passages in `mode` (at most `rerank_depth` in a rerank mode)."""
         spec = mode_spec(mode)
-        return self.combine(spec, {r: self.rank(query, r) for r in spec.rankers}, limit)
+        return self.combine(query, spec, {r: self.rank(query, r) for r in spec.rankers}, limit)
 
 
 def to_articles(hits: list[Hit]) -> list[str]:

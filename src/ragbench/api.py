@@ -15,11 +15,12 @@ from pydantic import BaseModel, Field
 from .answer import AskConfig, ask, hit_to_passage
 from .llm import LLM, BudgetExceeded
 from .obslog import StructuredLog
-from .retrieve import MODES, NoBM25, NoEmbedder, Retriever
+from .retrieve import MODES, NoBM25, NoEmbedder, NoReranker, Retriever
 
 NO_EMBEDDER_MESSAGE = (
     "this deployment has no embedding model: only mode=lexical and mode=bm25 are available"
 )
+NO_RERANKER_MESSAGE = "this deployment has no reranker: the *-rerank modes are not available"
 
 
 class AskRequest(BaseModel):
@@ -71,6 +72,8 @@ def create_app(
             raise HTTPException(status_code=503, detail=NO_EMBEDDER_MESSAGE) from e
         except NoBM25 as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
+        except NoReranker as e:
+            raise HTTPException(status_code=503, detail=NO_RERANKER_MESSAGE) from e
         return {
             "mode": mode,
             "results": [
@@ -89,6 +92,8 @@ def create_app(
             raise HTTPException(status_code=503, detail=NO_EMBEDDER_MESSAGE) from e
         except NoBM25 as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
+        except NoReranker as e:
+            raise HTTPException(status_code=503, detail=NO_RERANKER_MESSAGE) from e
         return a.to_json()
 
     return app

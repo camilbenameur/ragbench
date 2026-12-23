@@ -222,7 +222,7 @@ def retrieve_with_evidence(
     needed = dict.fromkeys((*spec.rankers, "vector"))
     rankings = {r: retriever.rank(question, r) for r in needed}
     best = rankings["vector"][0].score if rankings["vector"] else None
-    return retriever.combine(spec, rankings, limit), best
+    return retriever.combine(question, spec, rankings, limit), best
 
 
 def decide(raw: str, passages: list[dict]) -> tuple[str, Parsed | None, list[str]]:

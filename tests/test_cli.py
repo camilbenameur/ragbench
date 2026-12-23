@@ -106,15 +106,17 @@ def test_generation_settings_record_the_server_and_never_a_key(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "modes, embedder",
+    "modes, embedder, reranker",
     [
-        (["lexical", "bm25"], False),
-        (["vector"], True),
-        (["lexical", "hybrid"], True),
-        (["hybrid-bm25"], True),
+        (["lexical", "bm25"], False, False),
+        (["vector"], True, False),
+        (["lexical", "hybrid"], True, False),
+        (["hybrid-bm25"], True, False),
+        (["bm25-rerank"], False, True),
+        (["bm25", "vector-rerank"], True, True),
     ],
 )
-def test_only_the_models_that_the_modes_need_are_loaded(monkeypatch, modes, embedder):
+def test_only_the_models_that_the_modes_need_are_loaded(monkeypatch, modes, embedder, reranker):
     from ragbench import db
 
     monkeypatch.setattr(db, "connect", lambda data: None)
@@ -122,7 +124,7 @@ def test_only_the_models_that_the_modes_need_are_loaded(monkeypatch, modes, embe
         data=None, fake_embedder=True, threads=None, rrf_k=60, bm25_k1=1.5, bm25_b=0.5
     )
     r = cli._retriever(a, modes)
-    assert (r.embedder is not None) == embedder
+    assert (r.embedder is not None, r.reranker is not None) == (embedder, reranker)
     assert (r.bm25_k1, r.bm25_b) == (1.5, 0.5)
 
 
