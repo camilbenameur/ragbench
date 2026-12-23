@@ -1,4 +1,5 @@
 import argparse
+import json
 
 import pytest
 
@@ -103,3 +104,104 @@ def test_generation_settings_record_the_server_and_never_a_key(monkeypatch):
     assert s["extra_body"] == {"chat_template_kwargs": {"reasoning_effort": "low"}}
     assert s["min_evidence"] == 0.87
     assert "sk-secret-value" not in str(s) and "key" not in " ".join(s)
+
+
+PASSAGE = {"article_id": "A1", "source": "code-du-travail", "text": "Le texte exact de la loi."}
+
+
+def context(qid="q1", evidence=0.85, split="test", passages=1):
+    return {
+        "id": qid,
+        "question": "Quelle est la durée légale ?",
+        "answerable": True,
+        "expected_ids": ["A1"],
+        "author": "human",
+        "split": split,
+        "evidence_score": evidence,
+        "passages": [PASSAGE] * passages,
+    }
+
+
+def jsonl(path, rows):
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return path
+
+
+def answered(tmp_path, contexts, *flags, name="answers.jsonl"):
+    """Run `answer` with the stub on these contexts; return the answers file."""
+    out = tmp_path / name
+    ctx = jsonl(tmp_path / f"ctx-{name}", contexts)
+    assert cli.main(["answer", "--contexts", str(ctx), "--out", str(out), *flags]) == 0
+    return out
+
+
+def replay(tmp_path, records, *flags):
+    """Run `answer-eval --recorded`; return the exit code and the report (None if none)."""
+    out = tmp_path / "report"
+    rc = cli.main(["answer-eval", "--recorded", str(records), "--out", str(out), *flags])
+    reports = list(out.glob("*.json"))
+    return rc, json.loads(reports[0].read_text()) if reports else None
+
+
+@pytest.mark.parametrize("gate,evidence", [(0.80, 0.85), (0.90, 0.92)])
+def test_replay_uses_the_gate_stored_in_the_records(tmp_path, gate, evidence):
+    records = answered(tmp_path, [context(evidence=evidence)], "--min-evidence", str(gate))
+    rc, report = replay(tmp_path, records)
+    assert rc == 0 and report["min_evidence"] == gate
+    assert report["status_counts"]["answered"] == 1 and "gate_override" not in report
+
+
+def test_replay_of_a_high_gate_recording_does_not_ask_to_record_again(tmp_path):
+    records = answered(tmp_path, [context(evidence=0.88)], "--min-evidence", "0.9")
+    rc, report = replay(tmp_path, records)
+    assert rc == 0 and report["status_counts"]["refused_no_evidence"] == 1
+
+
+def test_an_explicit_gate_wins_on_replay_and_the_report_says_so(tmp_path, capsys):
+    records = answered(tmp_path, [context(evidence=0.85)], "--min-evidence", "0.8")
+    capsys.readouterr()
+    rc, report = replay(tmp_path, records, "--min-evidence", "0.87")
+    assert rc == 0 and report["min_evidence"] == 0.87
+    assert report["status_counts"]["refused_no_evidence"] == 1
+    assert "recorded with: 0.8" in report["gate_override"]
+    assert "evidence gate set by --min-evidence 0.87" in capsys.readouterr().out
+
+
+def test_replay_of_records_without_settings_uses_the_default_gate(tmp_path):
+    records = answered(tmp_path, [context()])
+    rows = [json.loads(line) for line in records.read_text().splitlines()]
+    for r in rows:
+        del r["generation"]
+    rc, report = replay(tmp_path, jsonl(tmp_path / "old.jsonl", rows))
+    assert rc == 0 and report["min_evidence"] == 0.87
+
+
+def test_replay_of_mixed_gates_asks_for_the_flag(tmp_path, capsys):
+    low = answered(tmp_path, [context("q1")], "--min-evidence", "0.8", name="low.jsonl")
+    high = answered(tmp_path, [context("q2", evidence=0.95)], name="high.jsonl")
+    mixed = tmp_path / "mixed.jsonl"
+    mixed.write_text(low.read_text() + high.read_text())
+    assert replay(tmp_path, mixed) == (2, None)
+    assert "pass --min-evidence" in capsys.readouterr().err
+    rc, report = replay(tmp_path, mixed, "--min-evidence", "0.8")
+    assert rc == 0 and report["status_counts"]["answered"] == 2
+
+
+def test_a_live_answer_eval_without_the_flag_gates_at_the_default(tmp_path, monkeypatch):
+    from ragbench import answer_eval as ae
+
+    seen = {}
+
+    def run_live(questions, retriever, llm, cfg, sink, generation):
+        seen.update(cfg=cfg.min_evidence, generation=generation["min_evidence"])
+        return []
+
+    monkeypatch.setattr(cli, "_retriever", lambda args: None)
+    monkeypatch.setattr(ae, "run_live", run_live)
+    (tmp_path / "processed").mkdir()
+    jsonl(tmp_path / "processed" / "passages.jsonl", [{"article_id": "A1"}])
+    q = {k: v for k, v in context().items() if k not in ("evidence_score", "passages")}
+    questions = jsonl(tmp_path / "q.jsonl", [q])
+    argv = ["--data", str(tmp_path), "answer-eval", "--questions", str(questions)]
+    assert cli.main([*argv, "--out", str(tmp_path / "report")]) == 0
+    assert seen == {"cfg": 0.87, "generation": 0.87}

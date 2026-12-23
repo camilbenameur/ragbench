@@ -404,11 +404,34 @@ def cmd_ask(args) -> int:
 
 def cmd_answer_eval(args) -> int:
     from . import answer_eval as ae
+    from .answer import DEFAULT_MIN_EVIDENCE
 
     if args.recorded:
         records = ae.read_records(args.recorded)
         meta = {"source": f"recorded: {args.recorded}"}
+        # the gate each record was made with; records without settings used the default
+        gates = {
+            (r.get("generation") or {}).get("min_evidence", DEFAULT_MIN_EVIDENCE) for r in records
+        }
+        if args.min_evidence is not None:
+            settings = [r.get("generation") or {} for r in records]
+            recorded = {g["min_evidence"] for g in settings if "min_evidence" in g}
+            meta["gate_override"] = (
+                f"--min-evidence {args.min_evidence} at replay (recorded with: "
+                f"{', '.join(map(str, sorted(recorded))) or 'not recorded'})"
+            )
+        elif len(gates) > 1:
+            print(
+                f"records were made with different gates ({', '.join(map(str, sorted(gates)))}):"
+                " pass --min-evidence",
+                file=sys.stderr,
+            )
+            return 2
+        else:
+            args.min_evidence = gates.pop() if gates else DEFAULT_MIN_EVIDENCE
     else:
+        if args.min_evidence is None:
+            args.min_evidence = DEFAULT_MIN_EVIDENCE
         ids = {json.loads(line)["article_id"] for line in _passages_path(args).open()}
         qs = qmod.load(args.questions, ids)
         if args.split:
@@ -624,7 +647,8 @@ def main(argv: list[str] | None = None) -> int:
     ae_.add_argument("--tag", default="")
     ae_.add_argument("--upload-reports", action="store_true", help="also upload to the S3 emulator")
     generation_opts(ae_)
-    ae_.set_defaults(func=cmd_answer_eval)
+    # None = not given: a replay then uses the gate stored in the records
+    ae_.set_defaults(func=cmd_answer_eval, min_evidence=None)
     sv = sub.add_parser("serve", help="run the HTTP API")
     sv.add_argument("--host", default="127.0.0.1")
     sv.add_argument("--port", type=int, default=8000)
