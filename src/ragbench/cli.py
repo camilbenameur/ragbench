@@ -418,12 +418,24 @@ def cmd_answer_eval(args) -> int:
             return 1
         llm, pricing = _make_llm(args)
         r = _retriever(args)
+        written: list[dict] = []
+
+        def record(rec: dict) -> None:
+            # on disk before the next call; the first answer replaces an older file
+            ae.write_records([rec], args.record, append=bool(written))
+            written.append(rec)
+
         records = ae.run_live(
-            qs, r, llm, _ask_config(args, pricing), _sink(args), generation_settings(args)
+            qs,
+            r,
+            llm,
+            _ask_config(args, pricing),
+            _sink(args),
+            generation_settings(args),
+            on_record=record if args.record else None,
         )
         meta = {"source": f"live: {args.questions}"}
         if args.record:
-            ae.write_records(records, args.record)
             print(f"wrote {args.record}")
     report = ae.build_report(records, args.min_evidence, meta)
     j, m = ae.write_report(report, args.out, args.tag)

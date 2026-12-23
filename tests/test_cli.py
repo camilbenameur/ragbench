@@ -1,9 +1,12 @@
 import argparse
+import json
 
 import pytest
 
-from ragbench import cli, llm
+from ragbench import answer_eval, cli, llm
+from ragbench.embed import HashEmbedder
 from ragbench.llm import BudgetExceeded, LLMResult, Usage
+from ragbench.retrieve import Retriever
 
 
 def args(**over):
@@ -103,3 +106,50 @@ def test_generation_settings_record_the_server_and_never_a_key(monkeypatch):
     assert s["extra_body"] == {"chat_template_kwargs": {"reasoning_effort": "low"}}
     assert s["min_evidence"] == 0.87
     assert "sk-secret-value" not in str(s) and "key" not in " ".join(s)
+
+
+def test_a_failed_live_run_keeps_the_answers_already_recorded(
+    tmp_path, monkeypatch, indexed_conn, passages
+):
+    class FailsOnTheSecondCall:
+        name = "fails-second"
+        calls = 0
+
+        def complete(self, system, user, max_tokens):
+            self.calls += 1
+            if self.calls == 2:
+                raise RuntimeError("HTTP 503")
+            return LLMResult("{}", Usage(10, 10), self.name)
+
+    (tmp_path / "processed").mkdir()
+    (tmp_path / "processed" / "passages.jsonl").write_text(
+        "".join(json.dumps(p) + "\n" for p in passages)
+    )
+    questions = tmp_path / "q.jsonl"
+    questions.write_text(
+        "".join(
+            json.dumps(
+                {
+                    "id": qid,
+                    "question": "durée légale du travail",
+                    "expected_ids": ["A1"],
+                    "answerable": True,
+                    "author": "human",
+                    "split": "test",
+                }
+            )
+            + "\n"
+            for qid in ("q1", "q2")
+        )
+    )
+    model = FailsOnTheSecondCall()
+    monkeypatch.setattr(cli, "_make_llm", lambda a: (model, llm.ZERO_PRICING))
+    monkeypatch.setattr(cli, "_retriever", lambda a: Retriever(indexed_conn, HashEmbedder()))
+    out = tmp_path / "records.jsonl"
+    out.write_text('{"id": "from an older run"}\n')
+    with pytest.raises(RuntimeError, match="503"):
+        cli.main(
+            ["--data", str(tmp_path), "answer-eval", "--questions", str(questions)]
+            + ["--min-evidence", "-1", "--record", str(out), "--out", str(tmp_path / "reports")]
+        )
+    assert [r["id"] for r in answer_eval.read_records(out)] == ["q1"]

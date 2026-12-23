@@ -9,6 +9,7 @@ live run and a replay. A replay of records written by `StubLLM` tests this code,
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -53,6 +54,7 @@ def run_live(
     cfg: AskConfig,
     sink: StructuredLog | None = None,
     generation: dict | None = None,
+    on_record: Callable[[dict], None] | None = None,
 ) -> list[dict]:
     out = []
     for q in questions:
@@ -61,6 +63,8 @@ def run_live(
         if generation:
             rec["generation"] = generation
         out.append(rec)
+        if on_record:
+            on_record(rec)
     return out
 
 
@@ -192,9 +196,10 @@ def render_markdown(r: dict) -> str:
     return "\n".join(L)
 
 
-def write_records(records: list[dict], path: Path) -> None:
+def write_records(records: list[dict], path: Path, append: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
+    with path.open("a" if append else "w") as f:
+        f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
 
 
 def read_records(path: Path) -> list[dict]:

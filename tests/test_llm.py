@@ -84,6 +84,7 @@ def _llm(handler, **kw):
     from ragbench.llm import OpenAICompatLLM
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
+    kw.setdefault("retry_delays", (0, 0))
     return OpenAICompatLLM("http://127.0.0.1:18080/v1/", "some-model", client=client, **kw)
 
 
@@ -211,3 +212,45 @@ def test_guard_charges_the_worst_case_when_no_usage_is_reported():
     g = GuardedLLM(_llm(lambda r: httpx.Response(200, json=body)), CostGuard(1.0, PER_KTOKEN))
     g.complete("", PROMPT, 500)
     assert g.guard.spent == pytest.approx(0.6) and g.last_cost == pytest.approx(0.6)
+
+
+def _scripted(*steps):
+    """A server that plays `steps` (status codes or httpx error names), then repeats the last one."""
+    import httpx
+
+    seen = []
+
+    def handler(request):
+        step = steps[min(len(seen), len(steps) - 1)]
+        seen.append(step)
+        if isinstance(step, str):
+            raise getattr(httpx, step)("boom", request=request)
+        return httpx.Response(step, json=_reply("ok") if step == 200 else {})
+
+    return handler, seen
+
+
+@pytest.mark.parametrize("first", [429, 503, "ConnectError", "ConnectTimeout"])
+def test_a_transient_failure_is_retried(first):
+    handler, seen = _scripted(first, 200)
+    assert _llm(handler).complete("s", "u", 5).text == "ok"
+    assert seen == [first, 200]
+
+
+def test_retries_are_bounded_and_wait_between_attempts(monkeypatch):
+    slept = []
+    monkeypatch.setattr("ragbench.llm.time.sleep", slept.append)
+    handler, seen = _scripted(503)
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        _llm(handler, retry_delays=(1, 3)).complete("s", "u", 5)
+    assert len(seen) == 3 and slept == [1, 3]
+
+
+@pytest.mark.parametrize("failure", [400, "ReadTimeout"])
+def test_a_client_error_or_a_read_timeout_is_not_retried(failure):
+    import httpx
+
+    handler, seen = _scripted(failure)
+    with pytest.raises((RuntimeError, httpx.ReadTimeout)):
+        _llm(handler).complete("s", "u", 5)
+    assert seen == [failure]

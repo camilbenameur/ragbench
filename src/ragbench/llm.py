@@ -17,6 +17,7 @@ import json
 import math
 import os
 import re
+import time
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -161,6 +162,8 @@ class OpenAICompatLLM:
     The key is read from the environment variable `api_key_env` and is optional: local servers
     need none. `extra_body` is merged into the request (for example
     `{"chat_template_kwargs": {"reasoning_effort": "low"}}` for gpt-oss on llama.cpp).
+    A 429, a 5xx or a failed connection is retried after each of `retry_delays` seconds; a read
+    timeout is not, the server may be working on (and billing) that call.
     Tests inject an `httpx.Client` with a mock transport, so no request leaves the process.
     """
 
@@ -173,6 +176,7 @@ class OpenAICompatLLM:
         timeout: float = 120.0,
         extra_body: dict | None = None,
         client=None,
+        retry_delays: tuple[float, ...] = (2.0, 8.0),
     ):
         if client is None:
             try:
@@ -181,11 +185,26 @@ class OpenAICompatLLM:
                 raise RuntimeError("install the 'llm' extra: uv sync --extra llm") from e
             client = httpx.Client(timeout=timeout)
         self.client = client
+        self.retry_delays = retry_delays
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.model = model
         self.extra_body = dict(extra_body or {})
         self.api_key = api_key or os.environ.get(api_key_env) or None
         self.name = f"openai-compat:{model}"
+
+    def _post(self, body: dict, headers: dict):
+        import httpx
+
+        for delay in (*self.retry_delays, None):
+            try:
+                r = self.client.post(self.url, json=body, headers=headers)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                if delay is None:
+                    raise
+            else:
+                if delay is None or not (r.status_code == 429 or r.status_code >= 500):
+                    return r
+            time.sleep(delay)
 
     def complete(self, system: str, user: str, max_tokens: int) -> LLMResult:
         body = {
@@ -199,7 +218,7 @@ class OpenAICompatLLM:
             **self.extra_body,
         }
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-        r = self.client.post(self.url, json=body, headers=headers)
+        r = self._post(body, headers)
         if r.status_code >= 400:
             raise RuntimeError(f"{self.url} answered HTTP {r.status_code}: {r.text[:300]}")
         data = r.json()
