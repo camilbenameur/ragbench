@@ -99,6 +99,10 @@ def cmd_embed(args) -> int:
 def cmd_index(args) -> int:
     from . import db
 
+    if args.bm25_only:
+        db.build_bm25(db.connect(args.data))
+        print("rebuilt the BM25 tables from the indexed passages")
+        return 0
     passages = embed_mod.load_passages(_passages_path(args))
     emb = embed_mod.load_cache(_passages_path(args), _cache_dir(args))
     conn = db.connect(args.data)
@@ -534,6 +538,11 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--threads", type=int, default=None)
     e.set_defaults(func=cmd_embed)
     ix = sub.add_parser("index", help="load passages and embeddings into Postgres, build indexes")
+    ix.add_argument(
+        "--bm25-only",
+        action="store_true",
+        help="only rebuild the BM25 tables of a database that already holds the passages",
+    )
     ix.set_defaults(func=cmd_index)
     s_ = sub.add_parser("search", help="search passages in one retrieval mode")
     s_.add_argument("words", nargs="+")

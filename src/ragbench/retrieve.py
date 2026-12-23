@@ -109,7 +109,7 @@ def bm25(
     """
     built = conn.execute("SELECT obj_description(to_regclass('passages'), 'pg_class')").fetchone()
     if built[0] != "bm25":
-        raise NoBM25("BM25 tables missing or stale: run `ragbench index` again")
+        raise NoBM25("BM25 tables missing or stale: run `ragbench index --bm25-only`")
     sql = (
         "WITH top AS ("
         " SELECT x.passage_id, sum(t.idf * x.tf * (%(k1)s + 1)"

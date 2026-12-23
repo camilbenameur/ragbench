@@ -146,7 +146,7 @@ def test_bm25_can_be_added_to_an_index_built_without_it(indexed_conn):
 def test_bm25_refuses_statistics_older_than_the_passages(indexed_conn):
     with indexed_conn.transaction(force_rollback=True):
         indexed_conn.execute("COMMENT ON TABLE passages IS NULL")  # what a re-created table has
-        with pytest.raises(retrieve.NoBM25, match="ragbench index"):
+        with pytest.raises(retrieve.NoBM25, match="ragbench index --bm25-only"):
             retrieve.bm25(indexed_conn, "préavis")
     assert retrieve.bm25(indexed_conn, "préavis")
 

@@ -129,3 +129,18 @@ def test_only_the_models_that_the_modes_need_are_loaded(monkeypatch, modes, embe
 def test_an_unknown_mode_is_refused_before_any_model_is_loaded():
     with pytest.raises(ValueError, match="unknown mode 'magic'"):
         cli._retriever(argparse.Namespace(), ["vector", "magic"])
+
+
+def test_index_bm25_only_needs_neither_passage_file_nor_embeddings(
+    monkeypatch, tmp_path, indexed_conn
+):
+    from ragbench import db, retrieve
+
+    before = retrieve.bm25(indexed_conn, "préavis de licenciement")
+    indexed_conn.execute("DROP TABLE bm25_postings, bm25_terms")
+    monkeypatch.setattr(db, "connect", lambda data: indexed_conn)
+    try:
+        assert cli.main(["--data", str(tmp_path), "index", "--bm25-only"]) == 0
+        assert retrieve.bm25(indexed_conn, "préavis de licenciement") == before != []
+    finally:
+        db.build_bm25(indexed_conn)  # the database is shared with the other tests
