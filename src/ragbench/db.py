@@ -16,10 +16,8 @@ from pgvector.psycopg import register_vector
 from .embed import DIM
 
 SCHEMA = f"""
-CREATE EXTENSION IF NOT EXISTS vector;
-DROP TABLE IF EXISTS passages;
-CREATE TABLE passages (
-    passage_id  text PRIMARY KEY,
+CREATE TABLE passages_new (
+    passage_id  text CONSTRAINT passages_new_pkey PRIMARY KEY,
     article_id  text NOT NULL,
     cid         text NOT NULL,
     source      text NOT NULL,
@@ -37,11 +35,22 @@ CREATE TABLE passages (
 """
 
 INDEXES = """
-CREATE INDEX passages_embedding_hnsw ON passages
+CREATE INDEX passages_new_embedding_hnsw ON passages_new
     USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64);
-CREATE INDEX passages_tsv_gin ON passages USING gin (tsv);
-CREATE INDEX passages_article_idx ON passages (article_id);
-CREATE INDEX passages_display_num_idx ON passages (display_num);
+CREATE INDEX passages_new_tsv_gin ON passages_new USING gin (tsv);
+CREATE INDEX passages_new_article_idx ON passages_new (article_id);
+CREATE INDEX passages_new_display_num_idx ON passages_new (display_num);
+"""
+
+# Readers are locked out from the DROP to the commit only, not while the new table loads.
+SWAP = """
+DROP TABLE IF EXISTS passages;
+ALTER TABLE passages_new RENAME TO passages;
+ALTER INDEX passages_new_pkey RENAME TO passages_pkey;
+ALTER INDEX passages_new_embedding_hnsw RENAME TO passages_embedding_hnsw;
+ALTER INDEX passages_new_tsv_gin RENAME TO passages_tsv_gin;
+ALTER INDEX passages_new_article_idx RENAME TO passages_article_idx;
+ALTER INDEX passages_new_display_num_idx RENAME TO passages_display_num_idx;
 """
 
 _server = None  # keeps the embedded server alive for the life of the process
@@ -89,12 +98,17 @@ COLUMNS = [
 
 
 def build_index(conn: psycopg.Connection, passages: list[dict], embeddings: np.ndarray) -> None:
+    """Load a new table beside `passages` and swap it in, in one transaction: a failure leaves
+    the previous index as it was, and readers keep using it while the new one is built."""
     if len(passages) != len(embeddings):
         raise ValueError(f"{len(passages)} passages but {len(embeddings)} embeddings")
-    conn.execute(SCHEMA)
+    conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
     cols = ", ".join([*COLUMNS, "embedding"])
-    with conn.cursor() as cur, cur.copy(f"COPY passages ({cols}) FROM STDIN") as cp:
-        for p, v in zip(passages, embeddings, strict=True):
-            cp.write_row([*(p[c] for c in COLUMNS), v])
-    conn.execute(INDEXES)
-    conn.execute("ANALYZE passages")
+    with conn.transaction():
+        conn.execute(SCHEMA)
+        with conn.cursor() as cur, cur.copy(f"COPY passages_new ({cols}) FROM STDIN") as cp:
+            for p, v in zip(passages, embeddings, strict=True):
+                cp.write_row([*(p[c] for c in COLUMNS), v])
+        conn.execute(INDEXES)
+        conn.execute("ANALYZE passages_new")
+        conn.execute(SWAP)
