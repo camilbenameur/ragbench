@@ -168,3 +168,42 @@ def test_openai_compat_behind_the_cost_guard_uses_real_usage():
 def test_guard_estimate_is_more_pessimistic_than_the_plain_estimate():
     text = "x" * 300
     assert estimate_tokens(text, 3) > estimate_tokens(text)
+
+
+def test_guard_counts_the_output_limit_that_extra_body_sends():
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json=_reply("x"))
+
+    # 700 tokens at 100 USD per million fit under 1 USD, the 50,000 sent by extra_body do not
+    for extra in ({"max_tokens": 50000}, {"max_completion_tokens": 50000}, {"n": 80}):
+        g = GuardedLLM(_llm(handler, extra_body=extra), CostGuard(1.0, Pricing(0.0, 100.0)))
+        with pytest.raises(BudgetExceeded):
+            g.complete("s", "u", 700)
+    g = GuardedLLM(
+        _llm(handler, extra_body={"max_tokens": None}), CostGuard(1.0, Pricing(0.0, 1.0))
+    )
+    with pytest.raises(BudgetExceeded, match="unbounded"):
+        g.complete("s", "u", 700)
+    assert calls == []
+    free = GuardedLLM(
+        _llm(handler, extra_body={"max_tokens": -1}), CostGuard(1.0, Pricing(0.0, 0.0))
+    )
+    free.complete("s", "u", 700)
+    assert len(calls) == 1
+
+
+def test_guard_charges_the_worst_case_when_the_reply_has_no_usage():
+    import httpx
+
+    body = {"choices": [{"message": {"content": "x"}}]}
+    llm = _llm(lambda r: httpx.Response(200, json=body))
+    g = GuardedLLM(llm, CostGuard(1.0, Pricing(0.0, 1000.0)))  # 0.7 USD per worst-case call
+    res = g.complete("s", "u", 700)
+    assert g.guard.spent == pytest.approx(0.7) and res.usage.output_tokens == 700
+    with pytest.raises(BudgetExceeded):
+        g.complete("s", "u", 700)

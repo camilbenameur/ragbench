@@ -30,12 +30,34 @@ def test_shards_merge_and_cache_checks_the_source(tmp_path, passages):
     e = embed.HashEmbedder()
     for s in range(2):
         embed.embed_shard(p, cache, s, 2, e)
-    embed.merge_shards(p, cache, 2, model_name=e.name)
-    mat = embed.load_cache(p, cache)
+    embed.merge_shards(p, cache, 2, model_name=e.name, model_revision=None)
+    mat = embed.load_cache(p, cache, model_name=e.name, model_revision=None)
     expected = e.embed_passages([x["embed_text"] for x in passages])
     assert np.allclose(mat, expected)
     p.write_text(p.read_text() + "\n")  # passages file changed: cache must be refused
     with pytest.raises(ValueError, match="different passages"):
+        embed.load_cache(p, cache, model_name=e.name, model_revision=None)
+
+
+def test_a_shard_from_an_older_passages_file_is_not_merged(tmp_path, passages):
+    import json
+
+    p = tmp_path / "passages.jsonl"
+    p.write_text("".join(json.dumps(x) + "\n" for x in passages))
+    cache = tmp_path / "emb"
+    e = embed.HashEmbedder()
+    merge = lambda: embed.merge_shards(p, cache, 2, model_name=e.name, model_revision=None)  # noqa: E731
+    for s in range(2):
+        embed.embed_shard(p, cache, s, 2, e)
+    for x in passages:  # same number of passages, other text: shapes alone cannot tell
+        x["embed_text"] += " modifié"
+    p.write_text("".join(json.dumps(x) + "\n" for x in passages))
+    embed.embed_shard(p, cache, 0, 2, e)
+    with pytest.raises(ValueError, match="recompute shard 2/2"):
+        merge()
+    embed.embed_shard(p, cache, 1, 2, e)
+    merge()
+    with pytest.raises(ValueError, match="revision None, not intfloat"):
         embed.load_cache(p, cache)
 
 
@@ -48,7 +70,11 @@ def _passages_file(data_dir, passages):
 
 def test_the_default_embed_leaves_a_usable_cache(tmp_path, passages, monkeypatch):
     p = _passages_file(tmp_path, passages)
-    monkeypatch.setattr(embed, "E5Embedder", lambda threads=None: embed.HashEmbedder())
+
+    class Pinned(embed.HashEmbedder):  # the merge only accepts shards of the pinned model
+        name, revision = embed.MODEL_NAME, embed.MODEL_REVISION
+
+    monkeypatch.setattr(embed, "E5Embedder", lambda threads=None: Pinned())
     assert cli.main(["--data", str(tmp_path), "embed"]) == 0
     assert embed.load_cache(p, tmp_path / "embeddings").shape[0] == len(passages)
 

@@ -8,6 +8,11 @@ import statistics
 from collections.abc import Sequence
 
 
+def none_if_nan(x: float) -> float | None:
+    """For reports: JSON has no NaN, so an undefined figure is written as null."""
+    return None if math.isnan(x) else x
+
+
 def recall_at_k(ranked: Sequence[str], expected: Sequence[str], k: int) -> float:
     """Fraction of the expected articles found in the first k ranked articles."""
     if not expected:

@@ -8,9 +8,11 @@ from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .htmltext import html_to_text, normalize_space
+from .htmltext import html_to_lines, html_to_text, normalize_space
 
 _LEGI_NUM = re.compile(r"^([LRD])\s*(\d)")
+# States of a version that has an end date, possibly still ahead: repeal or amendment scheduled.
+_LEGI_SCHEDULED_END = ("ABROGE_DIFF", "MODIFIE")
 
 
 @dataclass
@@ -25,9 +27,11 @@ class Article:
     text: str  # cleaned text, paragraphs separated by "\n"
     state: str
     date_start: str | None = None
+    date_end: str | None = None  # set when a repeal or an amendment is scheduled
     nota: str = ""
     url: str = ""
     extra: dict = field(default_factory=dict)
+    table_lines: list[int] = field(default_factory=list)  # lines of `text` that are table rows
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -50,6 +54,21 @@ def _ms_to_date(ms: int | None) -> str | None:
     return datetime.fromtimestamp(ms / 1000, tz=UTC).strftime("%Y-%m-%d")
 
 
+def _end_date(ms: int | None) -> str | None:
+    date = _ms_to_date(ms)
+    return None if date == "2999-01-01" else date  # LEGI's "no end"
+
+
+def _in_force(d: dict, on: str) -> bool:
+    """Whether a LEGI article applies on `on` (YYYY-MM-DD), the date of the text in the data."""
+    if d.get("etat") == "VIGUEUR":
+        return True
+    if d.get("etat") not in _LEGI_SCHEDULED_END:
+        return False
+    start, end = _ms_to_date(d.get("dateDebut")), _ms_to_date(d.get("dateFin"))
+    return start is not None and end is not None and start <= on < end
+
+
 def _walk(node: dict, path: list[str]) -> Iterator[tuple[list[str], dict]]:
     if node["type"] == "article":
         yield path, node["data"]
@@ -62,15 +81,16 @@ def _walk(node: dict, path: list[str]) -> Iterator[tuple[list[str], dict]]:
 
 def parse_legi(root: dict, source_key: str = "code-du-travail") -> list[Article]:
     label = normalize_space(root["data"].get("title", "Code du travail"))
+    on = str(root["data"].get("dateModif") or "")[:10]
     out = []
     for path, d in _walk(root, []):
-        if d.get("etat") != "VIGUEUR":
+        if not _in_force(d, on):
             continue
-        text = "\n".join(
-            line
-            for line in (normalize_space(x) for x in (d.get("texte") or "").split("\n"))
-            if line
-        )
+        # `texte` is flat: paragraphs, lists and tables only exist in `texteHtml`
+        lines, table_lines = html_to_lines(d.get("texteHtml") or "")
+        if not lines:
+            lines = [x for x in map(normalize_space, (d.get("texte") or "").split("\n")) if x]
+        text = "\n".join(lines)
         if not text:
             continue
         num = d.get("num") or ""
@@ -86,8 +106,10 @@ def parse_legi(root: dict, source_key: str = "code-du-travail") -> list[Article]
                 text=text,
                 state=d["etat"],
                 date_start=_ms_to_date(d.get("dateDebut")),
+                date_end=_end_date(d.get("dateFin")),
                 nota=normalize_space(d.get("nota") or ""),
                 url=f"https://www.legifrance.gouv.fr/codes/article_lc/{d['id']}",
+                table_lines=table_lines,
             )
         )
     return out
@@ -99,7 +121,8 @@ def parse_kali(root: dict, source_key: str = "syntec") -> list[Article]:
     for path, d in _walk(root, []):
         if not str(d.get("etat", "")).startswith("VIGUEUR"):
             continue
-        text = html_to_text(d.get("content") or "")
+        lines, table_lines = html_to_lines(d.get("content") or "")
+        text = "\n".join(lines)
         if not text:
             continue
         num = normalize_space(str(d.get("num") or ""))
@@ -117,6 +140,7 @@ def parse_kali(root: dict, source_key: str = "syntec") -> list[Article]:
                 nota=html_to_text(d.get("nota") or "") if d.get("nota") else "",
                 url=f"https://www.legifrance.gouv.fr/conv_coll/id/{d['id']}",
                 extra={"has_table": "<table" in (d.get("content") or "").lower()},
+                table_lines=table_lines,
             )
         )
     return out

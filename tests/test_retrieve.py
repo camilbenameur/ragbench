@@ -40,6 +40,12 @@ def test_lexical_finds_the_article(indexed_conn):
     assert retrieve.lexical(indexed_conn, "le la les") == []  # only stop words
 
 
+def test_lexical_stems_the_query_only_once(indexed_conn):
+    # stemmed a second time, "licenci" becomes "licenc" and matches nothing in the index
+    assert [h.article_id for h in retrieve.lexical(indexed_conn, "licenciement")] == ["A3"]
+    assert "A1" in [h.article_id for h in retrieve.lexical(indexed_conn, "salariés")]
+
+
 def test_lexical_handles_punctuation_and_quotes(indexed_conn):
     assert retrieve.lexical(indexed_conn, "l'employeur: sécurité & santé ; 'x' | !") != []
 

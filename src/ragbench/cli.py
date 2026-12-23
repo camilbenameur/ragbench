@@ -91,6 +91,15 @@ def cmd_embed(args) -> int:
     t0 = time.perf_counter()
     out = embed_mod.embed_shard(_passages_path(args), _cache_dir(args), i, n, embedder)
     print(f"shard {i + 1}/{n} -> {out} in {time.perf_counter() - t0:.0f}s")
+    passages = embed_mod.load_passages(_passages_path(args))
+    lo, hi = embed_mod.shard_bounds(len(passages), i, n)
+    cut = embedder.count_cut([p["embed_text"] for p in passages[lo:hi]])
+    if cut:
+        print(
+            f"warning: {cut} of {hi - lo} passages exceed {embedder.max_length} tokens; "
+            "their end is not in the vector",
+            file=sys.stderr,
+        )
     if n == 1:
         out = embed_mod.merge_shards(_passages_path(args), _cache_dir(args), n)
         print(f"merged 1 shard into {out}")

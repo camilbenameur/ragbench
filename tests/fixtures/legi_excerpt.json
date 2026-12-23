@@ -3,7 +3,9 @@
   {"type":"section","data":{"title":"Partie legislative","id":"S1"},"children":[
    {"type":"section","data":{"title":"Section 3 : Duree legale et heures supplementaires.","id":"S2"},"children":[
     {"type":"article","data":{"id":"LEGIARTI000033020376","cid":"LEGIARTI000033020376","num":"L3121-27","etat":"VIGUEUR","dateDebut":1470787200000,"texte":"La duree legale de travail effectif des salaries a temps complet est fixee a trente-cinq heures par semaine civile.","nota":""}},
-    {"type":"article","data":{"id":"LEGIARTI000000000001","cid":"LEGIARTI000000000001","num":"L3121-28","etat":"ABROGE_DIFF","dateDebut":1470787200000,"texte":"Texte abroge."}},
+    {"type":"article","data":{"id":"LEGIARTI000000000001","cid":"LEGIARTI000000000001","num":"L3121-28","etat":"ABROGE_DIFF","dateDebut":1470787200000,"dateFin":1798761600000,"texte":"Texte dont l'abrogation est prevue."}},
+    {"type":"article","data":{"id":"LEGIARTI000000000004","cid":"LEGIARTI000000000004","num":"L3121-29","etat":"ABROGE_DIFF","dateDebut":1470787200000,"dateFin":1767225600000,"texte":"Texte dont la date de fin est passee."}},
+    {"type":"article","data":{"id":"LEGIARTI000000000005","cid":"LEGIARTI000000000005","num":"L3121-30","etat":"VIGUEUR_DIFF","dateDebut":1798761600000,"dateFin":32472144000000,"texte":"Texte pas encore applicable."}},
     {"type":"article","data":{"id":"LEGIARTI000000000002","cid":"LEGIARTI000000000002","num":"R4312-1","etat":"VIGUEUR","dateDebut":1470787200000,"texte":"Le chapeau suivant :\n1° premier point ;\n2° second point."}},
     {"type":"article","data":{"id":"LEGIARTI000000000003","cid":"LEGIARTI000000000003","num":"Annexe I a l'article R4312-1","etat":"VIGUEUR","texte":"   "}}
    ]}

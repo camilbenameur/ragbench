@@ -57,6 +57,16 @@ def test_list_items_get_their_chapeau_back():
     assert all(c.startswith("Le chapeau introductif :") for c in chunks)
 
 
+def test_table_rows_that_open_a_passage_get_the_introducing_sentence_back():
+    intro = "Dans les entreprises de moins de onze salariés, les minima sont les suivants :"
+    rows = [f"Ancienneté : {i} ; Indemnité : {i} mois " + "mot " * 20 for i in range(12)]
+    text = "\n".join(["Autre alinea " + "mot " * 40, intro, *rows])
+    a = art(text, table_lines=list(range(2, 2 + len(rows))))
+    parts = [p.text for p in chunk_article(a, max_tokens=120)]
+    assert len(parts) > 2
+    assert all(intro in p for p in parts if "Ancienneté" in p)
+
+
 def test_oversized_paragraph_is_cut_on_sentences():
     text = ". ".join(f"Phrase {i} " + "x " * 50 for i in range(30)) + "."
     chunks = split_text(text, max_tokens=400)

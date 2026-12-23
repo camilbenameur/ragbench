@@ -112,7 +112,10 @@ def append(path: Path, q: Question, known_ids: set[str] | None = None) -> None:
     if path.exists() and any(e.id == q.id for e in load(path)):
         raise QuestionError(f"id {q.id!r} already exists in {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
+    unterminated = path.exists() and path.read_bytes()[-1:] not in (b"", b"\n")
     with path.open("a", encoding="utf-8") as f:
+        if unterminated:  # or the new object would share the last line
+            f.write("\n")
         f.write(json.dumps(q.to_json(), ensure_ascii=False) + "\n")
 
 

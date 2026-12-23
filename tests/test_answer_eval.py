@@ -82,6 +82,13 @@ def test_no_unanswerable_question_gives_n_a_not_a_crash():
     assert "n/a" in ae.render_markdown(r)
 
 
+@pytest.mark.parametrize("answerable", [True, False])
+def test_a_report_with_one_kind_of_question_only_is_valid_json(answerable, tmp_path):
+    r = ae.build_report([rec("x1", answerable, ["A"] if answerable else [], REFUSAL)], 0.5, {})
+    j, _ = ae.write_report(r, tmp_path)
+    json.loads(j.read_text(), parse_constant=lambda c: pytest.fail(f"{c} is not JSON"))
+
+
 def test_recorded_dev_run_replays_to_the_same_counts():
     """Re-scores the recorded stub answers. This tests the metric and checker code, not a model."""
     records = ae.read_records(RECORDED)

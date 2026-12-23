@@ -87,8 +87,8 @@ def score_record(rec: dict, min_evidence: float) -> dict:
 
 
 def _rate(k: int, n: int) -> dict:
-    lo, hi = metrics.wilson_interval(k, n)
-    return {"k": k, "n": n, "rate": (k / n) if n else float("nan"), "wilson95": [lo, hi]}
+    interval = [metrics.none_if_nan(x) for x in metrics.wilson_interval(k, n)]
+    return {"k": k, "n": n, "rate": (k / n) if n else None, "wilson95": interval}
 
 
 def score_records(records: list[dict], min_evidence: float) -> dict:
@@ -211,6 +211,8 @@ def write_report(report: dict, out_dir: Path, tag: str = "") -> tuple[Path, Path
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = f"{datetime.now().strftime('%Y-%m-%d-%H%M%S')}-answers{'-' + tag if tag else ''}"
     j, m = out_dir / f"{stem}.json", out_dir / f"{stem}.md"
-    j.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    j.write_text(
+        json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8"
+    )
     m.write_text(render_markdown(report), encoding="utf-8")
     return j, m
