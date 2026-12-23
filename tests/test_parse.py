@@ -194,6 +194,19 @@ def test_a_grid_whose_first_column_holds_marks_has_no_row_label():
     ]
 
 
+def test_a_long_cell_that_spans_rows_is_written_once():
+    method = "Les salariés sont répartis en groupes. " * 10
+    html = (
+        "<table><tr><th>Indicateur</th><th>Méthode</th><th>Points</th></tr>"
+        f'<tr><td rowspan="2">Ecart</td><td rowspan="2">{method}</td><td>40</td></tr>'
+        "<tr><td>39</td></tr></table>"
+    )
+    assert html_to_text(html).split("\n") == [
+        f"Indicateur : Ecart ; Méthode : {method.strip()} ; Points : 40",
+        "Indicateur : Ecart ; Points : 39",
+    ]
+
+
 CORPUS = Path(__file__).parent.parent / "data" / "raw"
 
 

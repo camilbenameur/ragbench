@@ -11,6 +11,9 @@ import re
 from html.parser import HTMLParser
 
 BLOCK_TAGS = {"p", "div", "br", "li", "ul", "ol", "center", "h1", "h2", "h3", "h4", "h5", "h6"}
+# A cell that spans rows is repeated on each of them, unless it is this long: the gender pay gap
+# annexes span 2,800 characters of method over 22 rows. It is then written on its first row only.
+MAX_REPEATED_CHARS = 300
 _WS = re.compile(r"[ \t  ]+")
 
 
@@ -65,8 +68,9 @@ class _Table:
             text = " ".join(" ".join(self.cell).split())
             self._fill_from_above()
             if self.rowspan > 1:
+                below = text if len(text) <= MAX_REPEATED_CHARS else ""  # still holds the column
                 for j in range(len(self.row), len(self.row) + self.colspan):
-                    self.spans[j] = (text, self.rowspan - 1)
+                    self.spans[j] = (below, self.rowspan - 1)
             self.row.extend([text] * self.colspan)
             self.own_text = self.own_text or bool(text)
         self.cell = None
