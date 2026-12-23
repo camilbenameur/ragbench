@@ -442,3 +442,28 @@ def test_answer_logs_the_fingerprint_and_the_text_only_on_request(tmp_path, flag
     line = json.loads(log.read_text())
     assert line["question_len"] == 10 and len(line["question_sha256"]) == 12
     assert line.get("question") == ("Question ?" if flags else None)
+
+
+@pytest.mark.parametrize("dash", ["\u2010", "\u2011", "\u2012", "\u2013", "\u2212"])
+def test_a_unicode_dash_does_not_hide_an_article_number(dash):
+    passages = [
+        {
+            "article_id": "LEGIARTI000000000001",
+            "display_num": "L. 3121-27",
+            "text": "La durée est de trente-cinq heures, voir l'article R. 3121-1.",
+        }
+    ]
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}]
+    ok = Parsed(False, f"Voir L. 3121{dash}27 et R. 3121{dash}1.", quote)
+    assert verify_citations(ok, passages) == []
+    probs = verify_citations(Parsed(False, f"Voir L. 3121{dash}99.", quote), passages)
+    assert len(probs) == 1 and f"L. 3121{dash}99" in probs[0]  # quoted as written
+
+
+def test_dashes_match_whichever_side_wrote_the_unicode_one():
+    fancy = "Au titre de l'article L. 3121\u201118, le demi\u2011repos est dû."
+    plain = fancy.replace("\u2011", "-")
+    for text, written in ((fancy, plain), (plain, fancy)):
+        passages = [{"article_id": "A", "display_num": "L. 3121-27", "text": text}]
+        parsed = Parsed(False, written, [{"article_id": "A", "quote": written}])
+        assert verify_citations(parsed, passages) == []
