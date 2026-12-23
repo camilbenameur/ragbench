@@ -3,7 +3,8 @@
 The cache is a directory ``data/embeddings`` holding one ``.npy`` file per shard plus a
 ``meta.json`` that records the model, the hash of the passages file and the shard layout. A
 shard is computed independently, so the work can be spread over several processes (see
-``ragbench embed --shard i/n``) and merged afterwards.
+``ragbench embed --shard i/n``) and merged afterwards. Next to each shard, a ``.json`` file holds
+the hash of the passages file it was computed from; the merge checks it.
 """
 
 from __future__ import annotations
@@ -141,15 +142,23 @@ def load_passages(path: Path) -> list[dict]:
         return [json.loads(line) for line in f]
 
 
+def shard_meta_path(shard_file: Path) -> Path:
+    """The sidecar of a shard, to be copied along with it."""
+    return shard_file.with_suffix(".json")
+
+
 def embed_shard(
     passages_path: Path, cache_dir: Path, shard: int, n_shards: int, embedder: Embedder
 ) -> Path:
+    source = file_sha256(passages_path)
     passages = load_passages(passages_path)
     lo, hi = shard_bounds(len(passages), shard, n_shards)
     cache_dir.mkdir(parents=True, exist_ok=True)
     vecs = embedder.embed_passages([p["embed_text"] for p in passages[lo:hi]])
     out = cache_dir / f"shard-{shard:03d}-of-{n_shards:03d}.npy"
+    shard_meta_path(out).unlink(missing_ok=True)  # never leave an old hash next to new vectors
     np.save(out, vecs)
+    shard_meta_path(out).write_text(json.dumps({"passages_sha256": source}) + "\n")
     return out
 
 
@@ -169,11 +178,18 @@ def merge_shards(
     model_name: str = MODEL_NAME,
     model_revision: str | None = MODEL_REVISION,
 ) -> Path:
+    source = file_sha256(passages_path)
     passages = load_passages(passages_path)
     parts = []
     for s in range(n_shards):
         f = cache_dir / f"shard-{s:03d}-of-{n_shards:03d}.npy"
         lo, hi = shard_bounds(len(passages), s, n_shards)
+        side = shard_meta_path(f)
+        if not side.exists() or json.loads(side.read_text())["passages_sha256"] != source:
+            raise ValueError(
+                f"{f} was not computed from {passages_path}, or {side.name} is missing; "
+                f"run `ragbench embed --shard {s + 1}/{n_shards}` again"
+            )
         arr = np.load(f)
         if arr.shape != (hi - lo, DIM):
             raise ValueError(f"{f} has shape {arr.shape}, expected {(hi - lo, DIM)}")
@@ -186,7 +202,7 @@ def merge_shards(
         "libraries": library_versions(),
         "dim": DIM,
         "n": int(mat.shape[0]),
-        "passages_sha256": file_sha256(passages_path),
+        "passages_sha256": source,
         "shards": n_shards,
     }
     (cache_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")

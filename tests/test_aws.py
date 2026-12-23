@@ -1,6 +1,7 @@
 """Unit tests with moto (in-process mock). They exercise the code paths, not the emulator and not
 real AWS; `tests/integration` runs the same operations against Floci after `terraform apply`."""
 
+import hashlib
 import json
 from decimal import Decimal
 from pathlib import Path
@@ -159,6 +160,9 @@ def test_embed_tasks_are_consumed_and_shards_land_in_s3(cfg, cloud, data_dir, tm
         body = cloud["s3"].get_object(Bucket=cfg.corpus_bucket, Key=key)["Body"].read()
         (tmp_path / f"s{i}.npy").write_bytes(body)
         rows += np.load(tmp_path / f"s{i}.npy").shape[0]
+        side = cloud["s3"].get_object(Bucket=cfg.corpus_bucket, Key=key[:-4] + ".json")
+        sha = json.loads(side["Body"].read())["passages_sha256"]
+        assert sha == hashlib.sha256((data / "processed/passages.jsonl").read_bytes()).hexdigest()
     assert rows == sum(1 for _ in (data / "processed/passages.jsonl").open())
 
 

@@ -37,3 +37,26 @@ def test_shards_merge_and_cache_checks_the_source(tmp_path, passages):
     p.write_text(p.read_text() + "\n")  # passages file changed: cache must be refused
     with pytest.raises(ValueError, match="different passages"):
         embed.load_cache(p, cache)
+
+
+def test_merge_refuses_a_shard_of_another_passages_file(tmp_path, passages):
+    import json
+
+    def write(rows):
+        p.write_text("".join(json.dumps(x) + "\n" for x in rows))
+
+    p = tmp_path / "passages.jsonl"
+    cache = tmp_path / "emb"
+    e = embed.HashEmbedder()
+    write(passages)
+    for s in range(2):
+        embed.embed_shard(p, cache, s, 2, e)
+    write(passages[::-1])  # same count, so the old shard still has the expected shape
+    embed.embed_shard(p, cache, 1, 2, e)
+    with pytest.raises(ValueError, match="shard-000-of-002.npy was not computed from"):
+        embed.merge_shards(p, cache, 2, model_name=e.name)
+    embed.embed_shard(p, cache, 0, 2, e)
+    embed.merge_shards(p, cache, 2, model_name=e.name)
+    embed.shard_meta_path(cache / "shard-001-of-002.npy").unlink()
+    with pytest.raises(ValueError, match="shard-001-of-002.json is missing"):
+        embed.merge_shards(p, cache, 2, model_name=e.name)

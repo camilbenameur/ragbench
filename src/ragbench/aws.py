@@ -346,8 +346,9 @@ def make_embed_handler(cfg: AwsConfig, workdir: Path, embedders: dict, s3=None):
         out = embed_mod.embed_shard(
             local / "passages.jsonl", local / "emb" / name, shard, n, loaded[name]
         )
-        key = f"{prefix}/embeddings/{name}/{out.name}"
-        put_file(s3, cfg.corpus_bucket, key, out, "application/octet-stream")
+        side = embed_mod.shard_meta_path(out)
+        for path, kind in ((out, "application/octet-stream"), (side, "application/json")):
+            put_file(s3, cfg.corpus_bucket, f"{prefix}/embeddings/{name}/{path.name}", path, kind)
 
     return handle
 
