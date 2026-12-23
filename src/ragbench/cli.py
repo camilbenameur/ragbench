@@ -8,6 +8,7 @@ import statistics
 import sys
 import time
 from collections import Counter
+from contextlib import nullcontext
 from pathlib import Path
 
 from . import embed as embed_mod
@@ -418,12 +419,12 @@ def cmd_answer_eval(args) -> int:
             return 1
         llm, pricing = _make_llm(args)
         r = _retriever(args)
-        records = ae.run_live(
-            qs, r, llm, _ask_config(args, pricing), _sink(args), generation_settings(args)
-        )
+        with ae.recording(args.record) if args.record else nullcontext() as add:
+            records = ae.run_live(
+                qs, r, llm, _ask_config(args, pricing), _sink(args), generation_settings(args), add
+            )
         meta = {"source": f"live: {args.questions}"}
         if args.record:
-            ae.write_records(records, args.record)
             print(f"wrote {args.record}")
     report = ae.build_report(records, args.min_evidence, meta)
     j, m = ae.write_report(report, args.out, args.tag)
