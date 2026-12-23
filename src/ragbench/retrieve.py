@@ -14,6 +14,8 @@ import psycopg
 
 from .embed import Embedder
 
+DEFAULT_BM25_K1 = 1.2
+DEFAULT_BM25_B = 0.75
 DEFAULT_RRF_K = 60
 DEFAULT_CANDIDATES = 100  # passages taken from each ranker before fusion
 
@@ -22,6 +24,10 @@ _SELECT = "passage_id, article_id, source, display_num, text, path"
 
 class NoEmbedder(RuntimeError):
     """A vector or hybrid search was asked of a retriever built without an embedding model."""
+
+
+class NoBM25(RuntimeError):
+    """The BM25 tables are absent, or older than the `passages` table."""
 
 
 @dataclass(frozen=True)
@@ -81,6 +87,35 @@ def lexical(conn: psycopg.Connection, query: str, limit: int = DEFAULT_CANDIDATE
         "WHERE tsv @@ q ORDER BY score DESC, passage_id LIMIT %s"
     )
     return [_hit(r[:-1], r[-1]) for r in conn.execute(sql, (row[0], limit)).fetchall()]
+
+
+def bm25(
+    conn: psycopg.Connection,
+    query: str,
+    limit: int = DEFAULT_CANDIDATES,
+    k1: float = DEFAULT_BM25_K1,
+    b: float = DEFAULT_BM25_B,
+) -> list[Hit]:
+    """Okapi BM25 over the lexemes of `tsv` (same stemming and stop words as `lexical`).
+
+    Each distinct query word counts once. The idf is ln(1 + (n - df + 0.5) / (df + 0.5)), which
+    is never negative; idf and average passage length are computed by `ragbench index`.
+    """
+    built = conn.execute("SELECT obj_description(to_regclass('passages'), 'pg_class')").fetchone()
+    if built[0] != "bm25":
+        raise NoBM25("BM25 tables missing or stale: run `ragbench index` again")
+    sql = (
+        "WITH top AS ("
+        " SELECT x.passage_id, sum(t.idf * x.tf * (%(k1)s + 1)"
+        "   / (x.tf + %(k1)s * (1 - %(b)s + %(b)s * x.dl / t.avgdl))) AS score"
+        " FROM bm25_terms t JOIN bm25_postings x USING (lexeme)"
+        " WHERE t.lexeme = ANY(tsvector_to_array(to_tsvector('french', %(q)s)))"
+        " GROUP BY x.passage_id ORDER BY score DESC, x.passage_id LIMIT %(limit)s) "
+        f"SELECT {_SELECT}, score FROM top JOIN passages USING (passage_id) "
+        "ORDER BY score DESC, passage_id"
+    )
+    params = {"q": query, "k1": k1, "b": b, "limit": limit}
+    return [_hit(r[:-1], r[-1]) for r in conn.execute(sql, params).fetchall()]
 
 
 def vector(

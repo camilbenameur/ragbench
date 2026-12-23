@@ -1,6 +1,10 @@
+import math
+from collections import Counter
+
 import pytest
 
-from ragbench import evaluate, retrieve
+from conftest import make_passages
+from ragbench import db, evaluate, retrieve
 from ragbench.embed import HashEmbedder
 from ragbench.questions import Question
 from ragbench.retrieve import Hit, Mode, Retriever, rrf, to_articles
@@ -66,6 +70,84 @@ def test_the_published_modes_keep_their_meaning():
     assert retrieve.MODES["lexical"] == Mode(("lexical",))
     assert retrieve.MODES["vector"] == Mode(("vector",))
     assert retrieve.MODES["hybrid"] == Mode(("lexical", "vector"))
+
+
+def _python_bm25(conn, query, k1, b):
+    """Okapi BM25 computed here from the stored lexemes, without the statistics tables."""
+    tf, dl = {}, Counter()
+    for pid, lexeme, n in conn.execute(
+        "SELECT passage_id, lexeme, cardinality(positions) FROM passages, unnest(tsv) "
+        "WHERE ts_lexize('french_stem', lexeme) IS DISTINCT FROM '{}'"
+    ):
+        tf.setdefault(lexeme, {})[pid] = n
+        dl[pid] += n
+    avgdl = sum(dl.values()) / len(dl)
+    (words,) = conn.execute(
+        "SELECT tsvector_to_array(to_tsvector('french', %s))", (query,)
+    ).fetchone()
+    scores = Counter()
+    for w in words:
+        df = len(tf.get(w, {}))
+        for pid, f in tf.get(w, {}).items():
+            idf = math.log(1 + (len(dl) - df + 0.5) / (df + 0.5))
+            scores[pid] += idf * f * (k1 + 1) / (f + k1 * (1 - b + b * dl[pid] / avgdl))
+    return dict(scores)
+
+
+@pytest.mark.parametrize("k1, b", [(1.2, 0.75), (2.0, 0.0)])
+def test_bm25_scores_match_the_formula(indexed_conn, k1, b):
+    query = "le salarié a droit à un congé, un préavis et une durée de travail"
+    hits = retrieve.bm25(indexed_conn, query, k1=k1, b=b)
+    expected = _python_bm25(indexed_conn, query, k1, b)
+    assert len(expected) >= 3
+    assert {h.passage_id: h.score for h in hits} == pytest.approx(expected)
+    assert [h.score for h in hits] == pytest.approx(sorted(expected.values(), reverse=True))
+
+
+def test_bm25_handles_empty_stop_word_and_quoted_queries(indexed_conn):
+    assert retrieve.bm25(indexed_conn, "") == []
+    assert retrieve.bm25(indexed_conn, "le la les") == []
+    assert retrieve.bm25(indexed_conn, "zyzzyva") == []
+    assert retrieve.bm25(indexed_conn, "l'employeur: sécurité & santé ; 'x' \\ | !") != []
+    assert len(retrieve.bm25(indexed_conn, "salarié travail droit durée", limit=2)) == 2
+
+
+def test_indexing_again_replaces_the_bm25_statistics(indexed_conn):
+    passages = make_passages()
+    emb = HashEmbedder().embed_passages([p["embed_text"] for p in passages])
+    count = "SELECT (SELECT count(*) FROM bm25_postings), (SELECT count(*) FROM bm25_terms)"
+    before = indexed_conn.execute(count).fetchone()
+    try:
+        db.build_index(indexed_conn, passages[:2], emb[:2])
+        ids = {r[0] for r in indexed_conn.execute("SELECT passage_id FROM bm25_postings")}
+        assert ids == {"A1#0", "A2#0"}
+    finally:
+        db.build_index(indexed_conn, passages, emb)
+    assert indexed_conn.execute(count).fetchone() == before
+
+
+def test_bm25_can_be_added_to_an_index_built_without_it(indexed_conn):
+    query = "congé du salarié"
+    before = retrieve.bm25(indexed_conn, query)
+    # what an index built by an older version looks like
+    indexed_conn.execute("DROP TABLE bm25_postings, bm25_terms")
+    indexed_conn.execute("COMMENT ON TABLE passages IS NULL")
+    try:
+        with pytest.raises(retrieve.NoBM25):
+            retrieve.bm25(indexed_conn, query)
+    finally:
+        db.build_bm25(indexed_conn)  # the database is shared with the other tests
+    assert retrieve.bm25(indexed_conn, query) == before != []
+    db.build_bm25(indexed_conn)  # and rebuilt in place
+    assert retrieve.bm25(indexed_conn, query) == before
+
+
+def test_bm25_refuses_statistics_older_than_the_passages(indexed_conn):
+    with indexed_conn.transaction(force_rollback=True):
+        indexed_conn.execute("COMMENT ON TABLE passages IS NULL")  # what a re-created table has
+        with pytest.raises(retrieve.NoBM25, match="ragbench index"):
+            retrieve.bm25(indexed_conn, "préavis")
+    assert retrieve.bm25(indexed_conn, "préavis")
 
 
 def test_hybrid_and_modes(indexed_conn):
