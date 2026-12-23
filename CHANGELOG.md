@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
   never apply.
 - The spending cap counts a call at its worst case when the server reports no usage or the reply times
   out, uses the output limit set by `--extra-body`, and refuses a nan cap or a negative or non-finite price.
+- `pull-snapshot` and the embedding worker only accept a `snapshots/<hash>` prefix and the file names a
+  snapshot holds, so a manifest cannot write outside the destination directory.
 
 ## [0.1.0]
 
