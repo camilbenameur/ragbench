@@ -44,17 +44,20 @@ def lexical(conn: psycopg.Connection, query: str, limit: int = DEFAULT_CANDIDATE
     """Full-text search, 'french' configuration, any query word may match (OR), ts_rank order.
 
     The OR query is built from the lexemes of `to_tsvector('french', query)` so that stemming
-    and stop words are exactly those of the index.
+    is exactly that of the index. A lexeme that is itself a stop word is left out: "les" is
+    indexed as 'le', which would match most passages.
     """
     row = conn.execute(
-        "SELECT string_agg(quote_literal(lexeme), ' | ') FROM unnest(to_tsvector('french', %s))",
+        "SELECT string_agg(quote_literal(lexeme), ' | ') FROM unnest(to_tsvector('french', %s)) "
+        "WHERE ts_lexize('french_stem', lexeme) <> '{}'",
         (query,),
     ).fetchone()
     if not row or not row[0]:
         return []
+    # The lexemes are already stemmed: cast them to tsquery, to_tsquery would stem them again.
     sql = (
         f"SELECT {_SELECT}, ts_rank(tsv, q) AS score "
-        "FROM passages, to_tsquery('french', %s) AS q "
+        "FROM passages, (SELECT %s::tsquery) AS t(q) "
         "WHERE tsv @@ q ORDER BY score DESC, passage_id LIMIT %s"
     )
     return [_hit(r[:-1], r[-1]) for r in conn.execute(sql, (row[0], limit)).fetchall()]

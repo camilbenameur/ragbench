@@ -23,6 +23,8 @@ Retrieval on the 60-question test set (45 answerable questions; article level; 9
 
 Vector and hybrid beat lexical on every metric (paired intervals exclude 0); vector and hybrid cannot be told apart on 45 questions. Lexical search mostly misses paraphrases: it puts an expected article in the top 5 for 6 of the 19 paraphrased questions, against 14 for vector. Hybrid costs about 50% more time than vector for no measurable gain on this set. The latencies are those of the published run: no query was warmed up (the first one took 18 s in lexical mode and 1.4 s in vector mode, and is counted) and the report does not name the machine. Lexical here means plain `ts_rank` over all query words OR-ed, with no BM25 or length normalisation, and RRF's `k` (60) and the candidate count (100) were not tuned, so "beats lexical" is a statement about that baseline. There is no reranker. Full report: [evals/results/2026-12-07-184014-test.md](evals/results/2026-12-07-184014-test.md).
 
+Note (2026-12-23): the published lexical and hybrid figures, and the retrieved passages of the answer run below, come from a lexical query that stemmed the question twice, so that words such as "salarié" or "entreprise" failed to match those same words in the articles. The query is fixed since; none of those figures has been re-run.
+
 Answers from gpt-oss-20b (open weights), served through an OpenAI-compatible endpoint, on hybrid retrieval. The evidence gate is set at 0.87: when the best cosine similarity between the question and the retrieved passages is below it, the question is refused without calling the model.
 
 | Measure | Result |

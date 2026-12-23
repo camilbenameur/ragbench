@@ -44,6 +44,12 @@ def test_lexical_handles_punctuation_and_quotes(indexed_conn):
     assert retrieve.lexical(indexed_conn, "l'employeur: sécurité & santé ; 'x' | !") != []
 
 
+def test_lexical_does_not_stem_the_query_twice(indexed_conn):
+    # "salarié" is indexed as 'salari'; stemming that lexeme again gives 'salar', which matches nothing.
+    hits = retrieve.lexical(indexed_conn, "salarié")
+    assert {h.article_id for h in hits} == {"A1", "A2", "A3"}
+
+
 def test_vector_returns_cosine_similarity_order(indexed_conn):
     e = HashEmbedder()
     q = e.embed_queries(["durée légale de travail effectif trente-cinq heures"])[0]
