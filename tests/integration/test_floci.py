@@ -3,7 +3,7 @@
     scripts/floci.sh up && scripts/infra-test.sh
     AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration
 
-Skipped when the emulator does not answer. These tests show that the code and the Terraform agree
+Skipped when the emulator does not answer, except when `CI` is set: they fail then. These tests show that the code and the Terraform agree
 and that the operations work on Floci; they say nothing about real AWS.
 """
 
@@ -22,13 +22,22 @@ from ragbench.obslog import StructuredLog  # noqa: E402
 pytestmark = pytest.mark.integration
 
 
+def require_resources(status: dict) -> None:
+    """Skip without a usable emulator, but fail when `CI` is set: there the job has just applied
+    the Terraform, so a failed check is a defect (same rule as `pgtest.open_test_db`)."""
+    if status["ok"]:
+        return
+    message = f"emulator or Terraform resources not available: {status}"
+    if os.environ.get("CI"):
+        pytest.fail(message)
+    pytest.skip(message)
+
+
 @pytest.fixture(scope="module")
 def cfg():
     os.environ.setdefault("AWS_ENDPOINT_URL", "http://127.0.0.1:4566")
     c = aws.AwsConfig.from_env()
-    status = aws.check(c)
-    if not status["ok"]:
-        pytest.skip(f"emulator or Terraform resources not available: {status}")
+    require_resources(aws.check(c))
     return c
 
 

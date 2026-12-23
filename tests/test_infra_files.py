@@ -1,8 +1,10 @@
 """Structure checks for the infrastructure files (the real check is `scripts/infra-test.sh`)."""
 
+import importlib.util
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).parent.parent
@@ -17,6 +19,21 @@ def test_ci_infra_job_applies_terraform_to_the_emulator_with_no_secret():
     env = [e for s in job["steps"] for e in s.get("env", {}).values()]
     assert env == ["http://127.0.0.1:4566"]
     assert "secrets." not in (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+
+
+def test_a_failed_resource_check_fails_the_integration_tests_in_ci(monkeypatch):
+    spec = importlib.util.spec_from_file_location(
+        "floci_tests", ROOT / "tests/integration/test_floci.py"
+    )
+    floci = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(floci)
+    monkeypatch.setenv("CI", "true")
+    floci.require_resources({"ok": True})
+    with pytest.raises(pytest.fail.Exception, match="not available"):
+        floci.require_resources({"ok": False})
+    monkeypatch.delenv("CI")
+    with pytest.raises(pytest.skip.Exception, match="not available"):
+        floci.require_resources({"ok": False})
 
 
 def test_every_service_endpoint_is_overridden_and_only_loopback_is_accepted():
