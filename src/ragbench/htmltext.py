@@ -160,6 +160,9 @@ def render_table(rows: list[list[str]]) -> list[str]:
         return []
     width = max(len(r) for r in rows)
     rows = [r + [""] * (width - len(r)) for r in rows]
+    # a column that is empty in every row only indents the table (R. 3132-1): it is no label
+    columns = [j for j in range(width) if any(r[j] for r in rows)]
+    rows, width = [[r[j] for j in columns] for r in rows], len(columns)
     has_marks = sum(_is_mark(c) for r in rows for c in r[1:]) >= 3
     return _render_grid(rows, width) if has_marks else _render_plain(rows, width)
 

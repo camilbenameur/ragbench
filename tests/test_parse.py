@@ -168,6 +168,12 @@ def test_a_section_heading_is_not_taken_for_the_column_header():
     ]
 
 
+def test_an_empty_column_does_not_turn_the_first_item_into_a_header():
+    # reduced from R. 3132-1: a one-column list indented by an empty first column
+    rows = [["", "Ameublement."], ["", "Appareils orthopédiques."], ["", "Bonneterie fine."]]
+    assert render_table(rows) == ["Ameublement.", "Appareils orthopédiques.", "Bonneterie fine."]
+
+
 CORPUS = Path(__file__).parent.parent / "data" / "raw"
 
 
