@@ -68,6 +68,11 @@ def test_paid_prices_need_the_opt_in_and_a_cap(over, provider):
     assert provider.calls == 0
 
 
+def test_a_cap_without_any_price_is_refused(provider):
+    with pytest.raises(SystemExit, match="--price-in"):
+        cli._make_llm(args(max_usd=0.01, accept_paid_calls=True))
+
+
 def test_the_cap_reaches_the_guard_and_blocks_the_call_before_it_is_made(provider):
     model, _ = cli._make_llm(
         args(price_in=1000.0, price_out=1000.0, max_usd=0.001, accept_paid_calls=True)

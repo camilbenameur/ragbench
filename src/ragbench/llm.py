@@ -39,6 +39,11 @@ class LLMResult:
     text: str
     usage: Usage
     model: str
+    usage_reported: bool = True  # False when the provider sent no token counts
+
+
+class LLMTimeout(RuntimeError):
+    """The request was sent and no answer came back in time: it may still be billed."""
 
 
 class LLM(Protocol):
@@ -72,7 +77,8 @@ class CostGuard:
 
     Worst case = estimated prompt tokens at the input price + `max_tokens` at the output price.
     The prompt estimate is deliberately pessimistic (`GUARD_CHARS_PER_TOKEN`, French text and legal
-    vocabulary tokenise worse than 4 chars/token); `spent` is updated with the provider's real usage.
+    vocabulary tokenise worse than 4 chars/token); `spent` is updated with the provider's real usage,
+    or with the worst case when the provider reports none or the request times out.
     """
 
     def __init__(self, max_usd: float, pricing: Pricing):
@@ -103,14 +109,27 @@ class GuardedLLM:
         self.name = inner.name
         self.last_cost = 0.0
 
+    def _output_bound(self, max_tokens: int) -> int:
+        """Most output tokens the request can produce, once `extra_body` is merged into it."""
+        extra = getattr(self.inner, "extra_body", {})
+        sent = (extra.get("max_tokens", max_tokens), extra.get("max_completion_tokens"))
+        limit = max((v for v in sent if isinstance(v, int)), default=max_tokens)
+        n = extra.get("n")
+        return limit * (n if isinstance(n, int) and n > 1 else 1)
+
     def complete(self, system: str, user: str, max_tokens: int) -> LLMResult:
-        self.guard.check(
+        worst = Usage(
             estimate_tokens(system, GUARD_CHARS_PER_TOKEN)
             + estimate_tokens(user, GUARD_CHARS_PER_TOKEN),
-            max_tokens,
+            self._output_bound(max_tokens),
         )
-        res = self.inner.complete(system, user, max_tokens)
-        self.last_cost = self.guard.add(res.usage)
+        self.guard.check(worst.input_tokens, worst.output_tokens)
+        try:
+            res = self.inner.complete(system, user, max_tokens)
+        except LLMTimeout:
+            self.last_cost = self.guard.add(worst)
+            raise
+        self.last_cost = self.guard.add(res.usage if res.usage_reported else worst)
         return res
 
 
@@ -188,7 +207,12 @@ class OpenAICompatLLM:
             **self.extra_body,
         }
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-        r = self.client.post(self.url, json=body, headers=headers)
+        import httpx
+
+        try:
+            r = self.client.post(self.url, json=body, headers=headers)
+        except httpx.ReadTimeout as e:
+            raise LLMTimeout(f"{self.url} timed out") from e
         if r.status_code >= 400:
             raise RuntimeError(f"{self.url} answered HTTP {r.status_code}: {r.text[:300]}")
         data = r.json()
@@ -203,4 +227,5 @@ class OpenAICompatLLM:
             text,
             Usage(int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))),
             self.model,
+            usage_reported={"prompt_tokens", "completion_tokens"} <= usage.keys(),
         )

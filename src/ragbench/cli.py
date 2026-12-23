@@ -255,6 +255,8 @@ def _make_llm(args):
         raise SystemExit(
             "non-zero prices mean paid calls: pass --accept-paid-calls and a hard cap --max-usd"
         )
+    if args.max_usd is not None and not (pricing.input_per_mtok or pricing.output_per_mtok):
+        raise SystemExit("--max-usd cannot bind at a price of 0: pass --price-in and --price-out")
     try:
         extra = json.loads(args.extra_body) if args.extra_body else {}
     except json.JSONDecodeError as e:
@@ -575,7 +577,11 @@ def main(argv: list[str] | None = None) -> int:
         sp.add_argument(
             "--price-out", type=float, default=0.0, help="USD per million output tokens"
         )
-        sp.add_argument("--max-usd", type=float, help="hard spending cap (needed if prices > 0)")
+        sp.add_argument(
+            "--max-usd",
+            type=float,
+            help="hard spending cap (needed if prices > 0, refused without them)",
+        )
         sp.add_argument("--accept-paid-calls", action="store_true")
         sp.add_argument("--passages", type=int, default=5)
         sp.add_argument("--min-evidence", type=float, default=0.87)
