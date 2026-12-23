@@ -125,7 +125,7 @@ def parse_kali(root: dict, source_key: str = "syntec") -> list[Article]:
 def load_articles(data_dir: Path, lock: dict) -> list[Article]:
     articles: list[Article] = []
     for e in lock["sources"]:
-        root = json.loads((data_dir / e["json_file"]).read_text())
+        root = json.loads((data_dir / e["json_file"]).read_text(encoding="utf-8"))
         if e["key"] == "code-du-travail":
             articles += parse_legi(root, e["key"])
         else:

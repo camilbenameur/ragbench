@@ -30,7 +30,7 @@ def machine_info() -> dict:
     """Where the latencies were measured: CPU model (when the OS says), cores, OS, Python."""
     cpu = platform.processor()
     try:
-        with open("/proc/cpuinfo") as f:
+        with open("/proc/cpuinfo", encoding="utf-8") as f:
             cpu = next(
                 (line.split(":", 1)[1].strip() for line in f if line.startswith("model name")), cpu
             )
@@ -212,6 +212,6 @@ def write_report(report: dict, out_dir: Path, tag: str = "") -> tuple[Path, Path
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
     stem = f"{stamp}{'-' + tag if tag else ''}"
     j, m = out_dir / f"{stem}.json", out_dir / f"{stem}.md"
-    j.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
-    m.write_text(render_markdown(report))
+    j.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    m.write_text(render_markdown(report), encoding="utf-8")
     return j, m

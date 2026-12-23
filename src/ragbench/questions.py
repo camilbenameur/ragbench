@@ -91,7 +91,7 @@ def validate(q: dict, known_ids: set[str] | None = None) -> Question:
 def load(path: Path, known_ids: set[str] | None = None) -> list[Question]:
     out: list[Question] = []
     seen: set[str] = set()
-    for n, line in enumerate(Path(path).read_text().splitlines(), start=1):
+    for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip():
             continue
         try:
@@ -112,7 +112,7 @@ def append(path: Path, q: Question, known_ids: set[str] | None = None) -> None:
     if path.exists() and any(e.id == q.id for e in load(path)):
         raise QuestionError(f"id {q.id!r} already exists in {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as f:
+    with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(q.to_json(), ensure_ascii=False) + "\n")
 
 

@@ -194,17 +194,23 @@ def render_markdown(r: dict) -> str:
 
 def write_records(records: list[dict], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
+    path.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records), encoding="utf-8"
+    )
 
 
 def read_records(path: Path) -> list[dict]:
-    return [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
+    return [
+        json.loads(line)
+        for line in Path(path).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
 
 
 def write_report(report: dict, out_dir: Path, tag: str = "") -> tuple[Path, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = f"{datetime.now().strftime('%Y-%m-%d-%H%M%S')}-answers{'-' + tag if tag else ''}"
     j, m = out_dir / f"{stem}.json", out_dir / f"{stem}.md"
-    j.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
-    m.write_text(render_markdown(report))
+    j.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    m.write_text(render_markdown(report), encoding="utf-8")
     return j, m

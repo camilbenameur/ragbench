@@ -137,7 +137,7 @@ def shard_bounds(n: int, shard: int, n_shards: int) -> tuple[int, int]:
 
 
 def load_passages(path: Path) -> list[dict]:
-    with path.open() as f:
+    with path.open(encoding="utf-8") as f:
         return [json.loads(line) for line in f]
 
 
@@ -189,7 +189,7 @@ def merge_shards(
         "passages_sha256": file_sha256(passages_path),
         "shards": n_shards,
     }
-    (cache_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    (cache_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     return cache_dir / "embeddings.npy"
 
 
@@ -198,7 +198,7 @@ def load_cache(passages_path: Path, cache_dir: Path) -> np.ndarray:
     meta_path = cache_dir / "meta.json"
     if not meta_path.exists():
         raise FileNotFoundError(f"no embedding cache in {cache_dir}; run `ragbench embed`")
-    meta = json.loads(meta_path.read_text())
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
     if meta["passages_sha256"] != file_sha256(passages_path):
         raise ValueError("embedding cache was built from a different passages.jsonl; re-embed")
     return np.load(cache_dir / "embeddings.npy")
