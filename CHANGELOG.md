@@ -21,6 +21,20 @@ older shards and caches are refused. The retrieval figures of 0.1.0 were not mea
   lower case, in a list or with a star ("R*1422-1"). Re-scoring the recorded gpt-oss-20b answers
   gives 29 of 45 answered (25 citing an expected article) instead of 28 (24):
   `evals/results/2026-12-23-193442-answers-test-gpt-oss-20b.*`.
+- The citation checker now reads article numbers typed with a Unicode hyphen or dash, a lowercase letter or
+  extra spaces. Replaying the recorded gpt-oss-20b answers: 29 of 45 answered (was 28), 25 citing an expected
+  article (was 24), 8 withheld (was 9).
+- `--max-usd` or `--accept-paid-calls` without `--price-in` or `--price-out` is refused: the cap would
+  never apply.
+- The spending cap counts a call at its worst case when the server reports no usage or the reply times
+  out, uses the output limit set by `--extra-body`, and refuses a nan cap or a negative or non-finite price.
+- `pull-snapshot` and the embedding worker only accept a `snapshots/<hash>` prefix and the file names a
+  snapshot holds, so a manifest cannot write outside the destination directory.
+- Credentials in `--base-url` (user info, query) and `api_key` or `authorization` in `--extra-body` are no
+  longer written to records, reports or error messages.
+- `serve` no longer writes the query string of `/search` (the question) to the access log unless `--log-text`
+  is set.
+- The `aws` commands ignore `HTTP_PROXY` for the loopback emulator.
 
 ## [0.1.0]
 

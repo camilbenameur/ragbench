@@ -58,9 +58,11 @@ If the passages do not contain the answer, reply {"refusal": true, "answer": nul
 Never cite an id that is not in the provided passages."""
 
 _ID_RE = re.compile(r"\b(?:LEGIARTI|KALIARTI)\d{12}\b", re.IGNORECASE)
-# Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "D. 1234-5-6", "R*1422-1").
-_NUMBER = r"(\d{4}-\d+(?:-\d+)*)\b"
-_NUM_RE = re.compile(r"\b([LRD])\.?\s?(?:\*\.?\s?)?" + _NUMBER, re.IGNORECASE)
+# Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "D. 1234-5-6", "R*1422-1"). A dash
+# followed by "3121-" starts another number ("L. 3121-27–3121-30" is a range), not a new part of this
+# one.
+_NUMBER = r"(\d{4}-\d+(?:-(?!\d{4}-)\d+)*)\b"
+_NUM_RE = re.compile(r"\b([LRD])\.?\s*(?:\*\.?\s*)?" + _NUMBER, re.IGNORECASE)
 # The next number of a list, which does not repeat the letter ("L. 3121-27 et 3121-28").
 _NEXT_NUM_RE = re.compile(r"\s*(?:,|/|et\b|ou\b|à\b|ainsi que\b)\s*" + _NUMBER)
 # Hyphens and dashes that stand for "-" (U+2010 to U+2015, and the minus sign U+2212).

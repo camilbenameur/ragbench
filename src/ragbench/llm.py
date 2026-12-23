@@ -19,6 +19,7 @@ import os
 import re
 from dataclasses import dataclass, replace
 from typing import Protocol
+from urllib.parse import urlsplit, urlunsplit
 
 GUARD_CHARS_PER_TOKEN = 3
 _OUTPUT_LIMITS = ("max_tokens", "max_completion_tokens")
@@ -27,6 +28,12 @@ _OUTPUT_LIMITS = ("max_tokens", "max_completion_tokens")
 def estimate_tokens(text: str, chars_per_token: float = 4) -> int:
     """Rough token count (characters / 4, rounded up). Used for budgets and the stub only."""
     return math.ceil(len(text) / chars_per_token)
+
+
+def public_url(url: str) -> str:
+    """`url` without user info, query or fragment, where credentials travel: safe to print."""
+    u = urlsplit(url)
+    return urlunsplit((u.scheme, u.netloc.rpartition("@")[2], u.path, "", ""))
 
 
 @dataclass
@@ -41,6 +48,10 @@ class LLMResult:
     usage: Usage
     model: str
     usage_reported: bool = True  # False: the server sent no token counts, `usage` is zero
+
+
+class UnmeteredCall(RuntimeError):
+    """The request was sent and no usage can be read: the provider may still bill it."""
 
 
 class LLM(Protocol):
@@ -80,24 +91,30 @@ class CostGuard:
     """
 
     def __init__(self, max_usd: float, pricing: Pricing):
-        if max_usd < 0:
+        if not max_usd >= 0:  # also refuses nan, which no total ever exceeds
             raise ValueError("max_usd must be >= 0")
+        prices = (pricing.input_per_mtok, pricing.output_per_mtok)
+        if not all(math.isfinite(p) and p >= 0 for p in prices):
+            raise ValueError("prices must be finite and >= 0")
         self.max_usd = max_usd
         self.pricing = pricing
         self.spent = 0.0
 
-    def check(self, prompt_tokens: int, max_tokens: int) -> None:
+    def check(self, prompt_tokens: int, max_tokens: int) -> float:
         worst = self.pricing.cost(Usage(prompt_tokens, max_tokens))
         if self.spent + worst > self.max_usd:
             raise BudgetExceeded(
                 f"cap {self.max_usd:.4f} USD: spent {self.spent:.4f} + worst case of the next "
                 f"call {worst:.4f} would exceed it"
             )
+        return worst
 
     def add(self, usage: Usage) -> float:
-        c = self.pricing.cost(usage)
-        self.spent += c
-        return c
+        return self.charge(self.pricing.cost(usage))
+
+    def charge(self, usd: float) -> float:
+        self.spent += usd
+        return usd
 
 
 class GuardedLLM:
@@ -122,7 +139,11 @@ class GuardedLLM:
             limit,
         )
         self.guard.check(worst.input_tokens, worst.output_tokens)
-        res = self.inner.complete(system, user, max_tokens)
+        try:
+            res = self.inner.complete(system, user, max_tokens)
+        except UnmeteredCall:
+            self.last_cost = self.guard.add(worst)
+            raise
         if priced and not res.usage_reported:
             res = replace(res, usage=worst)
         self.last_cost = self.guard.add(res.usage)
@@ -186,6 +207,7 @@ class OpenAICompatLLM:
             client = httpx.Client(timeout=timeout)
         self.client = client
         self.url = base_url.rstrip("/") + "/chat/completions"
+        self.public_url = public_url(base_url).rstrip("/") + "/chat/completions"
         self.model = model
         self.extra_body = dict(extra_body or {})
         self.api_key = api_key or os.environ.get(api_key_env) or None
@@ -194,13 +216,19 @@ class OpenAICompatLLM:
     def output_limit(self, max_tokens: int) -> int | None:
         """Most output tokens the request as sent can be billed for, `extra_body` included;
         None when it cannot be told."""
-        body = {"max_tokens": max_tokens, "n": 1, **self.extra_body}
+        body = {"max_tokens": max_tokens, **self.extra_body}
+        # A null max_tokens lifts the limit, unless max_completion_tokens sets one.
+        if body["max_tokens"] is None and body.get("max_completion_tokens") is not None:
+            del body["max_tokens"]
         limits = [body[k] for k in _OUTPUT_LIMITS if k in body]
-        if not all(isinstance(x, int) and x > 0 for x in [*limits, body["n"]]):
+        n = 1 if body.get("n") is None else body["n"]
+        if not all(isinstance(x, int) and x > 0 for x in [*limits, n]):
             return None
-        return max(limits) * body["n"]
+        return max(limits) * n
 
     def complete(self, system: str, user: str, max_tokens: int) -> LLMResult:
+        import httpx
+
         body = {
             "model": self.model,
             "messages": [
@@ -212,14 +240,17 @@ class OpenAICompatLLM:
             **self.extra_body,
         }
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-        r = self.client.post(self.url, json=body, headers=headers)
-        if r.status_code >= 400:
-            raise RuntimeError(f"{self.url} answered HTTP {r.status_code}: {r.text[:300]}")
-        data = r.json()
         try:
+            r = self.client.post(self.url, json=body, headers=headers)
+        except httpx.ReadTimeout as e:
+            raise UnmeteredCall(f"no reply from {self.public_url} within the timeout") from e
+        if r.status_code >= 400:
+            raise RuntimeError(f"{self.public_url} answered HTTP {r.status_code}: {r.text[:300]}")
+        try:
+            data = r.json()
             message = data["choices"][0]["message"]
-        except (KeyError, IndexError, TypeError) as e:
-            raise RuntimeError(f"unexpected response shape from {self.url}") from e
+        except (ValueError, KeyError, IndexError, TypeError) as e:
+            raise UnmeteredCall(f"unexpected response shape from {self.public_url}") from e
         # `reasoning_content` (gpt-oss, other reasoning models) is never the answer.
         text = message.get("content") or ""
         usage = data.get("usage") or {}

@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 from collections.abc import Callable
@@ -29,6 +30,7 @@ SNAPSHOT_FILES = {
     "articles.jsonl": ("processed", "articles.jsonl"),
     "stats.json": ("processed", "stats.json"),
 }
+SNAPSHOT_PREFIX_RE = re.compile(r"snapshots/[0-9a-f]{12}")  # what `snapshot_prefix` produces
 TASK_VERSION = 1
 
 
@@ -94,6 +96,7 @@ def client(cfg: AwsConfig, service: str):
             connect_timeout=5,
             read_timeout=30,
             s3={"addressing_style": "path"},
+            proxies={},  # the endpoint is loopback: HTTP_PROXY must not receive these requests
         ),
     )
 
@@ -181,9 +184,15 @@ def pull_snapshot(cfg: AwsConfig, prefix: str, dest: Path, names=None, s3=None) 
     """Download a snapshot into `dest` and check every file against the manifest hashes."""
     s3 = s3 or client(cfg, "s3")
     prefix = prefix.strip("/")
+    if not SNAPSHOT_PREFIX_RE.fullmatch(prefix):
+        raise ValueError(f"{prefix!r} is not a snapshot prefix (snapshots/<12 hex digits>)")
     manifest = json.loads(
         s3.get_object(Bucket=cfg.corpus_bucket, Key=f"{prefix}/manifest.json")["Body"].read()
     )
+    # The names become paths under `dest`, so only the ones `push_snapshot` writes are accepted.
+    unknown = sorted(set(manifest["files"]) - {*SNAPSHOT_FILES, "corpus.lock.json"})
+    if unknown:
+        raise ValueError(f"{prefix}/manifest.json names unexpected files: {unknown}")
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     for name, info in manifest["files"].items():

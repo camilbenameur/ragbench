@@ -367,3 +367,44 @@ def test_retrieve_then_answer_from_contexts_matches_a_live_ask(indexed_conn, tmp
     from ragbench.answer_eval import read_records, score_records
 
     assert score_records(read_records(out), -1)["status_counts"]["answered"] == 1
+
+
+@pytest.mark.parametrize(
+    "written",
+    ["L. 9999\u20119", "L. 9999\u22129", "l. 9999-9", "L.  9999-9", "L9999\u20139"],
+)
+def test_an_invented_article_number_is_caught_however_it_is_typed(written):
+    parsed = Parsed(
+        False,
+        f"Selon l'article {written}, la durée est fixée.",
+        [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}],
+    )
+    probs = verify_citations(parsed, P)
+    assert len(probs) == 1 and "which was not retrieved" in probs[0]
+
+
+def test_a_retrieved_article_number_matches_across_hyphen_variants():
+    passages = [
+        {
+            "article_id": "LEGIARTI000000000001",
+            "display_num": "L. 3121-27",
+            "text": "La durée mentionnée à l'article L. 3121-18 est de dix\u2011huit heures.",
+        }
+    ]
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "de dix-huit heures"}]
+    answer_text = "Voir l. 3121\u201127 et L.  3121\u201118."
+    assert verify_citations(Parsed(False, answer_text, quote), passages) == []
+
+
+@pytest.mark.parametrize("dash", ["-", "\u2013", "\u2014"])
+def test_a_range_written_with_a_dash_is_not_read_as_one_article_number(dash):
+    passages = [
+        {
+            "article_id": "LEGIARTI000000000001",
+            "display_num": "L. 3121-27",
+            "text": "La durée légale est de trente-cinq heures.",
+        }
+    ]
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "de trente-cinq heures"}]
+    answer_text = f"Voir les articles L. 3121-27{dash}3121-30."
+    assert verify_citations(Parsed(False, answer_text, quote), passages) == []

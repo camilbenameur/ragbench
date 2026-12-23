@@ -207,3 +207,85 @@ def test_guard_charges_the_worst_case_when_the_reply_has_no_usage():
     assert g.guard.spent == pytest.approx(0.7) and res.usage.output_tokens == 700
     with pytest.raises(BudgetExceeded):
         g.complete("s", "u", 700)
+
+
+def _priced(handler, cap=10.0, **kw):
+    return GuardedLLM(_llm(handler, **kw), CostGuard(cap, Pricing(1000.0, 1000.0)))
+
+
+def test_a_reply_without_usage_is_charged_at_its_worst_case():
+    import httpx
+
+    reply = {"choices": [{"message": {"content": "x"}}]}
+    g = _priced(lambda r: httpx.Response(200, json=reply))
+    g.complete("", "x" * 300, 500)  # 100 estimated prompt tokens + 500 = 0.6 USD
+    assert g.guard.spent == pytest.approx(0.6)
+
+
+@pytest.mark.parametrize("failure", ["timeout", "bad shape"])
+def test_a_call_that_may_be_billed_but_fails_is_charged(failure):
+    import httpx
+
+    def handler(request):
+        if failure == "timeout":
+            raise httpx.ReadTimeout("timed out", request=request)
+        return httpx.Response(200, text="not json")
+
+    g = _priced(handler)
+    with pytest.raises(RuntimeError):
+        g.complete("", "x" * 300, 500)
+    assert g.guard.spent == pytest.approx(0.6)
+
+
+def test_a_refused_or_unsent_call_is_not_charged():
+    import httpx
+
+    def unreachable(request):
+        raise httpx.ConnectError("refused", request=request)
+
+    for handler, error in (
+        (unreachable, httpx.ConnectError),
+        (lambda r: httpx.Response(401, text="no"), RuntimeError),
+    ):
+        g = _priced(handler)
+        with pytest.raises(error):
+            g.complete("", "x" * 300, 500)
+        assert g.guard.spent == 0
+
+
+@pytest.mark.parametrize("key", ["max_tokens", "max_completion_tokens"])
+def test_the_cap_counts_the_output_limit_set_in_extra_body(key):
+    import httpx
+
+    sent = []
+
+    def handler(request):
+        sent.append(request)
+        return httpx.Response(200, json=_reply("x"))
+
+    g = _priced(handler, cap=1.0, extra_body={key: 100_000})
+    with pytest.raises(BudgetExceeded):
+        g.complete("", "hello", 10)
+    assert sent == []
+
+
+@pytest.mark.parametrize(
+    "cap, price", [(float("nan"), 1.0), (1.0, -1.0), (1.0, float("nan")), (1.0, float("inf"))]
+)
+def test_the_guard_refuses_a_cap_or_a_price_that_cannot_cap(cap, price):
+    with pytest.raises(ValueError):
+        CostGuard(cap, Pricing(price, 1.0))
+
+
+def test_error_messages_do_not_carry_the_password_of_the_url():
+    import httpx
+
+    from ragbench.llm import OpenAICompatLLM
+
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(401, text="no")))
+    llm = OpenAICompatLLM("https://bench:S3cretPass@proxy.example/v1", "m", client=client)
+    with pytest.raises(
+        RuntimeError, match="proxy.example/v1/chat/completions answered HTTP 401"
+    ) as e:
+        llm.complete("s", "u", 5)
+    assert "S3cretPass" not in str(e.value)

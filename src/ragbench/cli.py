@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import statistics
 import sys
 import time
@@ -261,11 +262,15 @@ def _make_llm(args):
     if missing:
         raise SystemExit(f"--provider openai-compat needs {' and '.join(missing)}")
     pricing = Pricing(args.price_in, args.price_out)
-    if (pricing.input_per_mtok or pricing.output_per_mtok) and (
-        args.max_usd is None or not args.accept_paid_calls
-    ):
+    priced = bool(pricing.input_per_mtok or pricing.output_per_mtok)
+    if priced and (args.max_usd is None or not args.accept_paid_calls):
         raise SystemExit(
             "non-zero prices mean paid calls: pass --accept-paid-calls and a hard cap --max-usd"
+        )
+    if not priced and (args.max_usd is not None or args.accept_paid_calls):
+        raise SystemExit(
+            "--max-usd and --accept-paid-calls need --price-in or --price-out: "
+            "without a price the cap never applies"
         )
     try:
         extra = json.loads(args.extra_body) if args.extra_body else {}
@@ -290,13 +295,29 @@ def _make_llm(args):
     return GuardedLLM(inner, CostGuard(cap, pricing)), pricing
 
 
+SECRET_BODY_KEYS = {"api_key", "authorization"}  # exact names: `max_tokens` is not a secret
+
+
+def _redact(value):
+    if isinstance(value, dict):
+        return {
+            k: "[redacted]" if k.lower() in SECRET_BODY_KEYS else _redact(v)
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact(v) for v in value]
+    return value
+
+
 def generation_settings(args) -> dict:
     """How the answers were produced, to be stored with them. Never includes a key."""
+    from .llm import public_url
+
     return {
         "provider": args.provider,
-        "base_url": args.base_url if args.provider != "stub" else None,
+        "base_url": public_url(args.base_url) if args.provider != "stub" else None,
         "model": args.model if args.provider != "stub" else None,
-        "extra_body": json.loads(args.extra_body) if args.extra_body else None,
+        "extra_body": _redact(json.loads(args.extra_body)) if args.extra_body else None,
         "passages": args.passages,
         "min_evidence": args.min_evidence,
         "price_in": args.price_in,
@@ -447,6 +468,13 @@ def cmd_answer_eval(args) -> int:
     return 0
 
 
+def _drop_query_string(record: logging.LogRecord) -> bool:
+    """Filter for uvicorn's access log: the query string of `/search?q=...` is the question."""
+    client, method, path, *rest = record.args
+    record.args = (client, method, path.partition("?")[0], *rest)
+    return True
+
+
 def cmd_serve(args) -> int:
     import uvicorn
 
@@ -454,6 +482,8 @@ def cmd_serve(args) -> int:
 
     llm, pricing = _make_llm(args)
     app = create_app(_retriever(args), llm, _ask_config(args, pricing), _sink(args))
+    if not args.log_text:
+        logging.getLogger("uvicorn.access").addFilter(_drop_query_string)
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 

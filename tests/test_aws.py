@@ -1,8 +1,11 @@
 """Unit tests with moto (in-process mock). They exercise the code paths, not the emulator and not
 real AWS; `tests/integration` runs the same operations against Floci after `terraform apply`."""
 
+import io
 import json
+import threading
 from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import numpy as np
@@ -296,3 +299,69 @@ def test_check_reports_every_resource(cfg, cloud):
     cloud["s3"].delete_bucket(Bucket=cfg.reports_bucket)
     r = aws.check(cfg, clients=cloud)
     assert r["ok"] is False and r["reports_bucket"] is not True
+
+
+class OneManifest:
+    """An S3 double whose every data object is b"x" and whose manifest names `name`."""
+
+    def __init__(self, name):
+        entry = {"sha256": aws.sha256_bytes(b"x"), "bytes": 1}
+        self.manifest = json.dumps({"files": {name: entry}}).encode()
+
+    def get_object(self, Bucket, Key):
+        return {"Body": io.BytesIO(self.manifest if Key.endswith("/manifest.json") else b"x")}
+
+
+@pytest.mark.parametrize("name", ["../escaped", "sub/../../escaped", "ABSOLUTE"])
+def test_pull_writes_nothing_for_a_manifest_name_that_is_not_a_snapshot_file(cfg, tmp_path, name):
+    name = str(tmp_path / "escaped") if name == "ABSOLUTE" else name
+    dest = tmp_path / "dest"
+    with pytest.raises(ValueError, match="unexpected files"):
+        aws.pull_snapshot(cfg, "snapshots/0123456789ab", dest, s3=OneManifest(name))
+    assert not dest.exists() and not (tmp_path / "escaped").exists()
+
+
+@pytest.mark.parametrize("prefix", ["..", "snapshots/../..", "snapshots/0123456789ab/.."])
+def test_pull_and_worker_refuse_a_prefix_that_is_not_a_snapshot(cfg, tmp_path, prefix):
+    s3 = OneManifest("passages.jsonl")
+    with pytest.raises(ValueError, match="not a snapshot prefix"):
+        aws.pull_snapshot(cfg, prefix, tmp_path / "dest", s3=s3)
+    handle = aws.make_embed_handler(cfg, tmp_path / "work", {"hash": HashEmbedder}, s3=s3)
+    with pytest.raises(ValueError, match="not a snapshot prefix"):
+        handle(aws.embed_task(prefix, 0, 1, "hash"))
+    assert not (tmp_path / "dest").exists() and not (tmp_path / "work").exists()
+
+
+def test_an_http_proxy_in_the_environment_does_not_receive_emulator_requests(monkeypatch):
+    received = []
+
+    def serve(name):
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                received.append(name)
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return server, f"http://127.0.0.1:{server.server_port}"
+
+    (emulator, endpoint), (proxy, proxy_url) = serve("emulator"), serve("proxy")
+    for var in ("NO_PROXY", "no_proxy", "HTTPS_PROXY", "https_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("HTTP_PROXY", proxy_url)
+    monkeypatch.setenv("http_proxy", proxy_url)
+    try:
+        cfg = aws.AwsConfig.from_env({"AWS_ENDPOINT_URL": endpoint})
+        aws.client(cfg, "dynamodb").put_item(TableName="t", Item={"request_id": {"S": "r"}})
+    finally:
+        for server in (emulator, proxy):
+            server.shutdown()
+            server.server_close()
+    assert received == ["emulator"]
