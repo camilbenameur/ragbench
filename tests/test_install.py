@@ -10,7 +10,10 @@ from pathlib import Path
 import pytest
 from packaging.requirements import Requirement
 
+import ragbench
 from ragbench import db
+from ragbench.api import create_app
+from ragbench.llm import StubLLM
 
 ROOT = Path(__file__).parent.parent
 PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -104,3 +107,9 @@ def test_install_tools_stops_on_anything_but_linux(tmp_path):
     r = subprocess.run(["bash", script], env=env, capture_output=True, text=True)
     assert r.returncode == 2 and "Linux" in r.stderr, r.stderr
     assert not (tmp_path / "curl.log").exists() and not (tmp_path / ".local").exists()
+
+
+def test_the_package_and_the_api_report_the_released_version():
+    version = PYPROJECT["project"]["version"]
+    assert ragbench.__version__ == version
+    assert create_app(None, StubLLM()).version == version
