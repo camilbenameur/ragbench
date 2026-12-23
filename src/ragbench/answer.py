@@ -7,8 +7,8 @@ Flow of `ask`:
 3. build a prompt where the passages are quoted data, never instructions;
 4. parse the model output (JSON), then verify every citation by program:
    - each cited article id must be one of the retrieved passages' article ids;
-   - each quote must be present, after whitespace/case/apostrophe normalisation, in the text of
-     the passages retrieved for that article;
+   - each quote must be present, after whitespace/case/apostrophe/dash normalisation, in the
+     text of the passages retrieved for that article;
    - any article id or Labour Code number ("L. 3121-27") written inside the answer text must
      also belong to a retrieved article;
    - an answer without any citation is rejected.
