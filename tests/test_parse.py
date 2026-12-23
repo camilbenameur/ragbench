@@ -152,6 +152,22 @@ def test_a_row_stays_on_one_line_when_the_html_source_wraps():
     assert table_lines == [0]
 
 
+def test_a_section_heading_is_not_taken_for_the_column_header():
+    # reduced from R. 2312-9: two columns, sections introduced by full-width rows
+    rows = [
+        ["1° Investissements :", "1° Investissements :"],
+        ["A-Investissement social :", "a) Effectifs ;"],
+        ["2° Egalité professionnelle :", "2° Egalité professionnelle :"],
+        ["A-Conditions d'emploi :", "a) Durée du travail ;"],
+    ]
+    assert render_table(rows) == [
+        "1° Investissements :",
+        "A-Investissement social : | a) Effectifs ;",
+        "2° Egalité professionnelle :",
+        "A-Conditions d'emploi : | a) Durée du travail ;",
+    ]
+
+
 CORPUS = Path(__file__).parent.parent / "data" / "raw"
 
 

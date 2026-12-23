@@ -206,6 +206,10 @@ def _render_plain(rows: list[list[str]], width: int) -> list[str]:
     header, body = rows[0], rows[1:]
     if not body:
         return [_join(header)]
+    headings = width > 1 and _is_group_row(header, width)
+    if headings and any(_is_group_row(r, width) for r in body):
+        # section headings and no column header: the first heading does not name the cells below
+        return [_join(r) for r in rows]
     lines = []
     used: set[str] = set()  # header cells that label a value
     for r in body:
