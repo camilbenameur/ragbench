@@ -417,7 +417,15 @@ def cmd_answer_eval(args) -> int:
     from .answer import DEFAULT_MIN_EVIDENCE
 
     if args.recorded:
+        if args.record:
+            print("--record is for live runs, it cannot be used with --recorded", file=sys.stderr)
+            return 2
         records = ae.read_records(args.recorded)
+        if args.split:
+            records = [r for r in records if r["split"] == args.split]
+        if not records:
+            print("no question to evaluate", file=sys.stderr)
+            return 1
         meta = {"source": f"recorded: {args.recorded}"}
         # the gate each record was made with; records without settings used the default
         gates = {
@@ -438,7 +446,7 @@ def cmd_answer_eval(args) -> int:
             )
             return 2
         else:
-            args.min_evidence = gates.pop() if gates else DEFAULT_MIN_EVIDENCE
+            args.min_evidence = gates.pop()
     else:
         if args.min_evidence is None:
             args.min_evidence = DEFAULT_MIN_EVIDENCE

@@ -219,3 +219,23 @@ def test_answer_records_no_more_passages_than_the_contexts_hold(
     assert [r["generation"]["passages"] for r in records] == [recorded, recorded]
     assert len(records[0]["passages"]) == recorded
     assert ("warning: --passages" in capsys.readouterr().err) is warned
+
+
+def test_replay_keeps_only_the_asked_split(tmp_path, capsys):
+    records = answered(tmp_path, [context("t1"), context("d1", split="dev")])
+    rc, report = replay(tmp_path, records, "--split", "dev")
+    assert rc == 0 and report["n_questions"] == 1
+    assert [s["id"] for s in report["per_question"]] == ["d1"]
+
+
+def test_replay_with_nothing_left_in_the_split_fails(tmp_path, capsys):
+    records = answered(tmp_path, [context("t1")])
+    assert replay(tmp_path, records, "--split", "dev") == (1, None)
+    assert "no question to evaluate" in capsys.readouterr().err
+
+
+def test_replay_refuses_record_instead_of_ignoring_it(tmp_path, capsys):
+    records = answered(tmp_path, [context()])
+    copy = tmp_path / "copy.jsonl"
+    assert replay(tmp_path, records, "--record", str(copy)) == (2, None)
+    assert "--record" in capsys.readouterr().err and not copy.exists()
