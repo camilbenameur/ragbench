@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" role="img" aria-labelledby="t d">
   <title id="t">ragbench architecture</title>
-  <desc id="d">Ingestion: pinned npm tarballs are fetched and checked by sha512, parsed into passages and embedded with multilingual-e5-small. The passages go into PostgreSQL with a pgvector HNSW index and a tsvector GIN index. Retrieval runs lexical, vector or hybrid reciprocal rank fusion. The answer step calls an LLM, checks its citations by program and abstains on weak evidence, and a FastAPI service exposes it. An evaluation harness scores the retrieval modes and the answers. Terraform describes the AWS resources, tested against a local emulator.</desc>
+  <desc id="d">Ingestion: pinned npm tarballs are fetched and checked by sha512, parsed into passages and embedded with multilingual-e5-small. The passages go into PostgreSQL with a pgvector column, a tsvector GIN index and BM25 tables. Retrieval runs lexical, BM25, vector or hybrid reciprocal rank fusion, with an optional reranker. The answer step calls an LLM, checks its citations by program and abstains on weak evidence, and a FastAPI service exposes it. An evaluation harness scores the retrieval modes and the answers. Terraform describes the AWS resources, tested against a local emulator.</desc>
   <defs>
     <style>
       .bg{fill:#0b0f1a}
@@ -47,12 +47,12 @@
   <text class="ms" x="470" y="146">table passages</text>
   <rect class="card" x="470" y="172" width="260" height="110" rx="10"/>
   <text class="m" x="490" y="200">vector(384)</text>
-  <text class="s" x="490" y="224">pgvector, HNSW index,</text>
+  <text class="s" x="490" y="224">pgvector, HNSW built,</text>
   <text class="s" x="490" y="244">cosine distance</text>
   <rect class="card" x="470" y="302" width="260" height="110" rx="10"/>
   <text class="m" x="490" y="330">tsvector</text>
-  <text class="s" x="490" y="354">generated column,</text>
-  <text class="s" x="490" y="374">'french' configuration, GIN</text>
+  <text class="s" x="490" y="354">'french' configuration, GIN,</text>
+  <text class="s" x="490" y="374">BM25 tables derived from it</text>
   <path class="wire" d="M360 402 H450" marker-end="url(#a)"/>
 
   <!-- serve -->
@@ -60,8 +60,8 @@
   <rect class="panel" x="820" y="72" width="340" height="400" rx="14"/>
   <rect class="card" x="840" y="92" width="300" height="100" rx="12"/>
   <text class="m" x="860" y="120">retrieve</text>
-  <text class="s" x="860" y="144">lexical | vector | hybrid</text>
-  <text class="s" x="860" y="164">(reciprocal rank fusion)</text>
+  <text class="s" x="860" y="144">lexical | bm25 | vector | hybrid</text>
+  <text class="s" x="860" y="164">fusion (RRF), optional reranker</text>
   <rect class="hot" x="840" y="222" width="300" height="100" rx="12"/>
   <text class="m" x="860" y="250">answer</text>
   <text class="s" x="860" y="274">LLM, citations checked by</text>

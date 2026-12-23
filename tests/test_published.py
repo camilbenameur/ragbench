@@ -102,6 +102,40 @@ def test_the_committed_dev_report_scores_every_mode_on_the_current_dev_set():
             assert {m: r[m] for m in scores} == scores, (mode, r["id"])
 
 
+def test_what_the_readme_says_of_the_dev_run_holds_in_the_dev_report():
+    section = README.split("## Development comparison")[1].split("\n## ")[0]
+    assert DEV_REPORT.with_suffix(".md").name in section
+    assert "not a published result" in section
+    pairs = json.loads(DEV_REPORT.read_text())["paired_differences"]
+
+    def gap(a, b, metric):
+        """95% interval of a minus b, whichever way round the report lists the pair."""
+        for p in pairs:
+            if p["metric"] == metric and (p["a"], p["b"]) == (a, b):
+                return p["ci95"]
+            if p["metric"] == metric and (p["a"], p["b"]) == (b, a):
+                return [-p["ci95"][1], -p["ci95"][0]]
+        raise KeyError((a, b, metric))
+
+    def apart(a, b, metric):
+        lo, hi = gap(a, b, metric)
+        return lo > 0 or hi < 0
+
+    # every other mode above the ts_rank baseline on recall@5; BM25 above it on all four
+    assert all(gap(m, "lexical", "recall@5")[0] > 0 for m in MODES if m != "lexical")
+    assert all(gap("bm25", "lexical", m)[0] > 0 for m in ev.METRIC_NAMES)
+    # BM25, alone or fused, cannot be told apart from the published modes on recall@5
+    for new in ("bm25", "hybrid-bm25"):
+        assert not any(apart(new, old, "recall@5") for old in ("vector", "hybrid")), new
+    assert not any(apart("hybrid-bm25", "hybrid", m) for m in ev.METRIC_NAMES)
+    # the reranker moves the baseline, and no other first stage on recall@5 or MRR@10
+    assert gap("lexical-rerank", "lexical", "recall@5")[0] > 0
+    assert gap("lexical-rerank", "lexical", "mrr@10")[0] > 0
+    for first in ("vector", "hybrid", "bm25", "hybrid-bm25"):
+        for m in ("recall@5", "mrr@10"):
+            assert not apart(f"{first}-rerank", first, m), (first, m)
+
+
 @pytest.mark.skipif(not PASSAGES.exists(), reason="needs `ragbench parse` (the corpus)")
 def test_every_expected_article_exists_in_the_corpus():
     known = {json.loads(line)["article_id"] for line in PASSAGES.open()}
