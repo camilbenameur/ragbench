@@ -103,3 +103,20 @@ def test_generation_settings_record_the_server_and_never_a_key(monkeypatch):
     assert s["extra_body"] == {"chat_template_kwargs": {"reasoning_effort": "low"}}
     assert s["min_evidence"] == 0.87
     assert "sk-secret-value" not in str(s) and "key" not in " ".join(s)
+
+
+@pytest.mark.parametrize(
+    "modes, embedder",
+    [(["lexical"], False), (["vector"], True), (["lexical", "hybrid"], True)],
+)
+def test_only_the_models_that_the_modes_need_are_loaded(monkeypatch, modes, embedder):
+    from ragbench import db
+
+    monkeypatch.setattr(db, "connect", lambda data: None)
+    a = argparse.Namespace(data=None, fake_embedder=True, threads=None, rrf_k=60)
+    assert (cli._retriever(a, modes).embedder is not None) == embedder
+
+
+def test_an_unknown_mode_is_refused_before_any_model_is_loaded():
+    with pytest.raises(ValueError, match="unknown mode 'magic'"):
+        cli._retriever(argparse.Namespace(), ["vector", "magic"])

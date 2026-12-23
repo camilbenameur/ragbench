@@ -3,7 +3,7 @@ import pytest
 from ragbench import evaluate, retrieve
 from ragbench.embed import HashEmbedder
 from ragbench.questions import Question
-from ragbench.retrieve import Hit, Retriever, rrf, to_articles
+from ragbench.retrieve import Hit, Mode, Retriever, rrf, to_articles
 
 
 def h(pid, art=None):
@@ -60,6 +60,12 @@ def test_vector_returns_cosine_similarity_order(indexed_conn):
     hits = retrieve.vector(indexed_conn, q, limit=5)
     assert hits[0].article_id == "A1"
     assert [x.score for x in hits] == sorted((x.score for x in hits), reverse=True)
+
+
+def test_the_published_modes_keep_their_meaning():
+    assert retrieve.MODES["lexical"] == Mode(("lexical",))
+    assert retrieve.MODES["vector"] == Mode(("vector",))
+    assert retrieve.MODES["hybrid"] == Mode(("lexical", "vector"))
 
 
 def test_hybrid_and_modes(indexed_conn):

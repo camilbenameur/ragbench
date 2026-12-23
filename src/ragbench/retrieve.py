@@ -14,7 +14,6 @@ import psycopg
 
 from .embed import Embedder
 
-MODES = ("lexical", "vector", "hybrid")
 DEFAULT_RRF_K = 60
 DEFAULT_CANDIDATES = 100  # passages taken from each ranker before fusion
 
@@ -23,6 +22,28 @@ _SELECT = "passage_id, article_id, source, display_num, text, path"
 
 class NoEmbedder(RuntimeError):
     """A vector or hybrid search was asked of a retriever built without an embedding model."""
+
+
+@dataclass(frozen=True)
+class Mode:
+    """The first-stage rankers of a retrieval mode; two of them are fused with RRF."""
+
+    rankers: tuple[str, ...]
+
+
+# `lexical`, `vector` and `hybrid` are the modes of the published 2026-12-07 report.
+MODES = {
+    "lexical": Mode(("lexical",)),
+    "vector": Mode(("vector",)),
+    "hybrid": Mode(("lexical", "vector")),
+}
+
+
+def mode_spec(mode: str) -> Mode:
+    try:
+        return MODES[mode]
+    except KeyError:
+        raise ValueError(f"unknown mode {mode!r}; expected one of {tuple(MODES)}") from None
 
 
 @dataclass
@@ -107,16 +128,22 @@ class Retriever:
             raise NoEmbedder("this mode needs an embedder")
         return self.embedder.embed_queries([query])[0]
 
+    def rank(self, query: str, ranker: str) -> list[Hit]:
+        """One first-stage ranking of `candidates` passages."""
+        if ranker == "lexical":
+            return lexical(self.conn, query, self.candidates)
+        if ranker == "vector":
+            return vector(self.conn, self._qvec(query), self.candidates)
+        raise ValueError(f"unknown ranker {ranker!r}")
+
+    def combine(self, spec: Mode, rankings: dict[str, list[Hit]], limit: int) -> list[Hit]:
+        """The best `limit` passages of rankings that are already computed, fused if two."""
+        lists = [rankings[r] for r in spec.rankers]
+        return (lists[0] if len(lists) == 1 else rrf(lists, self.rrf_k))[:limit]
+
     def search(self, query: str, mode: str, limit: int = 10) -> list[Hit]:
-        if mode == "lexical":
-            return lexical(self.conn, query, self.candidates)[:limit]
-        if mode == "vector":
-            return vector(self.conn, self._qvec(query), self.candidates)[:limit]
-        if mode == "hybrid":
-            a = lexical(self.conn, query, self.candidates)
-            b = vector(self.conn, self._qvec(query), self.candidates)
-            return rrf([a, b], self.rrf_k)[:limit]
-        raise ValueError(f"unknown mode {mode!r}; expected one of {MODES}")
+        spec = mode_spec(mode)
+        return self.combine(spec, {r: self.rank(query, r) for r in spec.rankers}, limit)
 
 
 def to_articles(hits: list[Hit]) -> list[str]:

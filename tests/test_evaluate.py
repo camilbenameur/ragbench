@@ -54,6 +54,12 @@ def test_pairs_use_only_questions_scored_in_both_modes():
     assert {p["n"] for p in pairs} == {2}
 
 
+def test_modes_outside_the_published_three_are_paired_too():
+    per_mode = {"vector": rows([1, 0]), "another-mode": rows([1, 1])}
+    _, pairs = evaluate.summarise(per_mode, n_boot=100)
+    assert {(p["a"], p["b"]) for p in pairs} == {("vector", "another-mode")}
+
+
 def q(author, split):
     return Question("x1", "une question ?", ["A"], True, author, split)
 

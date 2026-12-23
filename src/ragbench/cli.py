@@ -8,11 +8,13 @@ import statistics
 import sys
 import time
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 
 from . import embed as embed_mod
 from . import fetch as fetch_mod
 from . import questions as qmod
+from . import retrieve as retrieve_mod
 from .chunk import chunk_all
 from .parse import load_articles
 
@@ -106,19 +108,19 @@ def cmd_index(args) -> int:
     return 0
 
 
-def _retriever(args, need_embedder: bool = True):
-    need_embedder = need_embedder and not getattr(args, "lexical_only", False)
+def _retriever(args, modes: Iterable[str] = ("hybrid",)):
+    """A retriever holding only the models that `modes` need (`hybrid` is what `ask` uses)."""
     from . import db
-    from .retrieve import Retriever
 
+    specs = [retrieve_mod.mode_spec(m) for m in modes]
     emb = None
-    if need_embedder:
+    if any("vector" in s.rankers for s in specs):
         emb = (
             embed_mod.HashEmbedder()
             if args.fake_embedder
             else embed_mod.E5Embedder(threads=args.threads)
         )
-    return Retriever(db.connect(args.data), emb, rrf_k=args.rrf_k)
+    return retrieve_mod.Retriever(db.connect(args.data), emb, rrf_k=args.rrf_k)
 
 
 def _print_hits(hits, n: int = 10) -> None:
@@ -130,7 +132,7 @@ def _print_hits(hits, n: int = 10) -> None:
 
 
 def cmd_search(args) -> int:
-    r = _retriever(args, need_embedder=args.mode != "lexical")
+    r = _retriever(args, [args.mode])
     _print_hits(r.search(" ".join(args.words), args.mode, limit=args.limit), args.limit)
     return 0
 
@@ -216,7 +218,7 @@ def cmd_eval(args) -> int:
         print("no question to evaluate", file=sys.stderr)
         return 1
     modes = args.modes.split(",")
-    r = _retriever(args, need_embedder=any(m != "lexical" for m in modes))
+    r = _retriever(args, modes)
     per_mode = {m: ev.run_mode(r, qs, m) for m in modes}
     lock = json.loads(args.lock.read_text()) if args.lock.exists() else {}
     corpus = ", ".join(f"{e['package']}@{e['version']}" for e in lock.get("sources", [])) or "n/a"
@@ -332,7 +334,7 @@ def cmd_retrieve(args) -> int:
     if not qs:
         print("no question to retrieve for", file=sys.stderr)
         return 1
-    r = _retriever(args)
+    r = _retriever(args, [args.mode, "vector"])  # the evidence score needs the vector side
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w") as f:
         for q in qs:
@@ -439,7 +441,8 @@ def cmd_serve(args) -> int:
     from .api import create_app
 
     llm, pricing = _make_llm(args)
-    app = create_app(_retriever(args), llm, _ask_config(args, pricing), _sink(args))
+    modes = ["lexical"] if args.lexical_only else ["hybrid"]
+    app = create_app(_retriever(args, modes), llm, _ask_config(args, pricing), _sink(args))
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
@@ -524,7 +527,7 @@ def main(argv: list[str] | None = None) -> int:
     ix.set_defaults(func=cmd_index)
     s_ = sub.add_parser("search", help="search passages in one retrieval mode")
     s_.add_argument("words", nargs="+")
-    s_.add_argument("--mode", choices=["lexical", "vector", "hybrid"], default="hybrid")
+    s_.add_argument("--mode", choices=list(retrieve_mod.MODES), default="hybrid")
     s_.add_argument("--limit", type=int, default=10)
     retrieval_opts(s_)
     s_.set_defaults(func=cmd_search)
@@ -599,7 +602,7 @@ def main(argv: list[str] | None = None) -> int:
     rt = sub.add_parser("retrieve", help="retrieve passages for a question file, write contexts")
     rt.add_argument("--questions", type=Path, default=DEFAULT_QUESTIONS)
     rt.add_argument("--split", choices=list(qmod.SPLITS))
-    rt.add_argument("--mode", choices=["lexical", "vector", "hybrid"], default="hybrid")
+    rt.add_argument("--mode", choices=list(retrieve_mod.MODES), default="hybrid")
     rt.add_argument("--passages", type=int, default=5)
     rt.add_argument("--out", type=Path, required=True, help="contexts file (JSONL)")
     retrieval_opts(rt)
