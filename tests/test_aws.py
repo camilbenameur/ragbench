@@ -3,7 +3,9 @@ real AWS; `tests/integration` runs the same operations against Floci after `terr
 
 import io
 import json
+import threading
 from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import numpy as np
@@ -328,3 +330,38 @@ def test_pull_and_worker_refuse_a_prefix_that_is_not_a_snapshot(cfg, tmp_path, p
     with pytest.raises(ValueError, match="not a snapshot prefix"):
         handle(aws.embed_task(prefix, 0, 1, "hash"))
     assert not (tmp_path / "dest").exists() and not (tmp_path / "work").exists()
+
+
+def test_an_http_proxy_in_the_environment_does_not_receive_emulator_requests(monkeypatch):
+    received = []
+
+    def serve(name):
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                received.append(name)
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return server, f"http://127.0.0.1:{server.server_port}"
+
+    (emulator, endpoint), (proxy, proxy_url) = serve("emulator"), serve("proxy")
+    for var in ("NO_PROXY", "no_proxy", "HTTPS_PROXY", "https_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("HTTP_PROXY", proxy_url)
+    monkeypatch.setenv("http_proxy", proxy_url)
+    try:
+        cfg = aws.AwsConfig.from_env({"AWS_ENDPOINT_URL": endpoint})
+        aws.client(cfg, "dynamodb").put_item(TableName="t", Item={"request_id": {"S": "r"}})
+    finally:
+        for server in (emulator, proxy):
+            server.shutdown()
+            server.server_close()
+    assert received == ["emulator"]

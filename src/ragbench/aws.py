@@ -96,6 +96,7 @@ def client(cfg: AwsConfig, service: str):
             connect_timeout=5,
             read_timeout=30,
             s3={"addressing_style": "path"},
+            proxies={},  # the endpoint is loopback: HTTP_PROXY must not receive these requests
         ),
     )
 

@@ -19,6 +19,7 @@ All notable changes to this project are documented here. The format follows
   longer written to records, reports or error messages.
 - `serve` no longer writes the query string of `/search` (the question) to the access log unless `--log-text`
   is set.
+- The `aws` commands ignore `HTTP_PROXY` for the loopback emulator.
 
 ## [0.1.0]
 
