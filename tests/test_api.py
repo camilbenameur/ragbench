@@ -1,6 +1,11 @@
+from pathlib import Path
+
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.conninfo import make_conninfo
 
+from ragbench import api, cli, db
 from ragbench.answer import AskConfig
 from ragbench.api import create_app
 from ragbench.embed import HashEmbedder
@@ -98,3 +103,58 @@ def test_ask_answers_429_when_the_spending_cap_is_reached(indexed_conn):
     )
     r = TestClient(app).post("/ask", json={"question": "durée légale du travail"})
     assert r.status_code == 429 and "cap" in r.json()["detail"]
+
+
+def _connector(conn):
+    url = make_conninfo(conn.info.dsn, password=conn.info.password)
+    return lambda: db.connect(Path("unused"), url=url)
+
+
+def _kill(admin, conn):
+    """What a database restart does to a session."""
+    admin.execute("SELECT pg_terminate_backend(%s, 5000)", (conn.info.backend_pid,))
+
+
+@pytest.mark.parametrize("first", ["/healthz", "/search?q=heures&mode=lexical"])
+def test_the_api_reconnects_after_losing_its_database_connection(indexed_conn, first):
+    connect = _connector(indexed_conn)
+    r = Retriever(connect(), HashEmbedder())
+    app = create_app(r, StubLLM(), AskConfig(min_evidence=-1.0), connect=connect)
+    c = TestClient(app, raise_server_exceptions=False)
+    lost = r.conn
+    _kill(indexed_conn, lost)
+    c.get(first)  # this request may be the one that finds the connection dead
+    assert c.get("/healthz").status_code == 200
+    assert c.get("/search", params={"q": "heures", "mode": "hybrid"}).status_code == 200
+    assert c.post("/ask", json={"question": "durée légale du travail"}).status_code == 200
+    assert r.conn is not lost
+    r.conn.close()
+
+
+def test_the_api_keeps_trying_while_the_database_is_down(indexed_conn):
+    connect = _connector(indexed_conn)
+    down = [True]
+
+    def flaky():
+        if down.pop() if down else False:
+            raise psycopg.OperationalError("still starting")
+        return connect()
+
+    r = Retriever(connect(), HashEmbedder())
+    r.conn.close()
+    c = TestClient(create_app(r, StubLLM(), connect=flaky))
+    assert c.get("/healthz").status_code == 503
+    assert c.get("/healthz").status_code == 200
+    r.conn.close()
+
+
+def test_serve_gives_the_api_a_way_to_reconnect(monkeypatch):
+    import uvicorn
+
+    seen = {}
+    monkeypatch.setattr(cli, "_retriever", lambda args: "retriever")
+    monkeypatch.setattr(db, "connect", lambda data_dir: f"connection to {data_dir}")
+    monkeypatch.setattr(api, "create_app", lambda *a, **kw: seen.update(kw))
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)
+    cli.main(["--data", "somewhere", "serve"])
+    assert seen["connect"]() == "connection to somewhere"

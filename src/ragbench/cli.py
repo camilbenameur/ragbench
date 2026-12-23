@@ -436,10 +436,17 @@ def cmd_answer_eval(args) -> int:
 def cmd_serve(args) -> int:
     import uvicorn
 
+    from . import db
     from .api import create_app
 
     llm, pricing = _make_llm(args)
-    app = create_app(_retriever(args), llm, _ask_config(args, pricing), _sink(args))
+    app = create_app(
+        _retriever(args),
+        llm,
+        _ask_config(args, pricing),
+        _sink(args),
+        connect=lambda: db.connect(args.data),
+    )
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 

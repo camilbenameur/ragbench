@@ -2,13 +2,16 @@
 
 One database connection and one embedding model are shared by all requests and used under a
 lock, so requests are served one at a time. That is enough for a demo and keeps the code simple;
-it is not a throughput design.
+it is not a throughput design. A connection that was lost (the database restarted) is replaced
+before the next request that needs it; the request that discovers the loss still fails.
 """
 
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 
+import psycopg
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
@@ -29,15 +32,22 @@ def create_app(
     llm: LLM,
     cfg: AskConfig | None = None,
     sink: StructuredLog | None = None,
+    connect: Callable[[], psycopg.Connection] | None = None,
 ) -> FastAPI:
     cfg = cfg or AskConfig()
     lock = threading.Lock()
     app = FastAPI(title="ragbench", version="0.0.1")
 
+    def reconnect_if_lost() -> None:
+        """Call with the lock held. psycopg marks a connection closed once it has failed."""
+        if connect and retriever.conn.closed:
+            retriever.conn = connect()
+
     @app.get("/healthz")
     def healthz():
         try:
             with lock:
+                reconnect_if_lost()
                 (n,) = retriever.conn.execute("SELECT count(*) FROM passages").fetchone()
         except Exception as e:
             raise HTTPException(
@@ -58,6 +68,7 @@ def create_app(
         log = sink.request("search") if sink else None
         try:
             with lock:
+                reconnect_if_lost()
                 if log:
                     with log.step("retrieve", mode=mode):
                         hits = retriever.search(q, mode, limit=limit)
@@ -78,6 +89,7 @@ def create_app(
     def ask_route(body: AskRequest):
         try:
             with lock:
+                reconnect_if_lost()
                 a = ask(body.question, retriever, llm, cfg, sink)
         except BudgetExceeded as e:
             raise HTTPException(status_code=429, detail=str(e)) from e
