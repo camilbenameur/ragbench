@@ -145,6 +145,10 @@ def _is_group_row(r: list[str], width: int) -> bool:
     return len(filled) == width and len(set(filled)) == 1 and not _is_mark(filled[0])
 
 
+def _join(cells: list[str]) -> str:
+    return " | ".join(dict.fromkeys(c for c in cells if c))
+
+
 def render_table(rows: list[list[str]]) -> list[str]:
     """Turn table rows into one self-contained text line per data row."""
     rows = [r for r in rows if any(r)]
@@ -153,39 +157,53 @@ def render_table(rows: list[list[str]]) -> list[str]:
     width = max(len(r) for r in rows)
     rows = [r + [""] * (width - len(r)) for r in rows]
     has_marks = sum(_is_mark(c) for r in rows for c in r[1:]) >= 3
+    return _render_grid(rows, width) if has_marks else _render_plain(rows, width)
 
-    if has_marks:
-        first_data = next(i for i, r in enumerate(rows) if any(_is_mark(c) for c in r[1:]))
-        header_rows = [r for r in rows[:first_data] if not _is_group_row(r, width)]
-        lines = []
-        group = ""
-        for r in rows:
-            if _is_group_row(r, width):
-                group = r[0]  # full-width heading: applies to the rows that follow
-                continue
-            if any(r is h for h in header_rows):
-                continue
-            descriptors = []
-            for j in range(1, width):
-                if not _is_mark(r[j]):
-                    continue
-                parts = []
-                for h in header_rows:
-                    if h[j]:
-                        # "Position | 3.1" -> "Position 3.1"; the row label sits in column 0
-                        parts.append(f"{h[0]} {h[j]}".strip() if h[0] else h[j])
-                descriptors.append(", ".join(dict.fromkeys(parts)))
-            label = f"{group} / {r[0]}" if group and r[0] else (r[0] or group)
-            line = "; ".join(descriptors)
-            if label and line:
-                lines.append(f"{label} : {line}")
-        return lines
 
-    # Plain table: first row is the header.
+def _render_grid(rows: list[list[str]], width: int) -> list[str]:
+    """A matrix of marks: each data row carries the headers of the columns it marks."""
+    first_data = next(i for i, r in enumerate(rows) if any(_is_mark(c) for c in r[1:]))
+    header_rows = [r for r in rows[:first_data] if not _is_group_row(r, width)]
+    used: set[str] = set()  # header cells that some line repeats
+    lines = []
+    group, group_used = "", True
+    for r in rows:
+        if _is_group_row(r, width):
+            if not group_used:
+                lines.append(group)
+            group, group_used = r[0], False  # full-width heading: applies to the rows that follow
+            continue
+        if any(r is h for h in header_rows):
+            continue
+        descriptors = []
+        for j in range(1, width):
+            if not _is_mark(r[j]):
+                continue
+            parts = []
+            for h in header_rows:
+                if h[j]:
+                    # "Position | 3.1" -> "Position 3.1"; the row label sits in column 0
+                    parts.append(f"{h[0]} {h[j]}".strip() if h[0] else h[j])
+                    used.update((h[0], h[j]))
+            descriptors.append(", ".join(dict.fromkeys(parts)))
+        texts = dict.fromkeys(c for c in r[1:] if c and c != r[0] and not _is_mark(c))
+        label = f"{group} / {r[0]}" if group and r[0] else (r[0] or group)
+        line = "; ".join([*(d for d in descriptors if d), *texts])
+        lines.append(f"{label} : {line}" if label and line else label or line)
+        group_used = True
+    if not group_used:
+        lines.append(group)
+    unused = [_join(h) for h in header_rows if any(c and c not in used for c in h)]
+    return unused + [line for line in lines if line]
+
+
+def _render_plain(rows: list[list[str]], width: int) -> list[str]:
+    """A plain table: the first row is the header."""
     header, body = rows[0], rows[1:]
     if not body:
-        return [" | ".join(dict.fromkeys(c for c in header if c))]
+        return [_join(header)]
     lines = []
+    used: set[str] = set()  # header cells that label a value
     for r in body:
         distinct = list(dict.fromkeys(c for c in r if c))
         if len(distinct) == 1 and sum(1 for c in r if c) == width:
@@ -195,9 +213,12 @@ def render_table(rows: list[list[str]]) -> list[str]:
         for h, c in zip(header, r, strict=True):
             if not c:
                 continue
+            used.add(h)
             cells.append(f"{h} : {c}" if h and h != c else c)
         if cells:
             lines.append(" ; ".join(cells))
+    if any(h and h not in used for h in header):
+        lines.insert(0, _join(header))  # no line below says it: keep the row itself
     return lines
 
 

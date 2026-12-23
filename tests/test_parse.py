@@ -1,5 +1,9 @@
 import json
+import re
+from html.parser import HTMLParser
 from pathlib import Path
+
+import pytest
 
 from ragbench.htmltext import html_to_text, render_table
 from ragbench.parse import display_number, parse_kali, parse_legi
@@ -87,6 +91,82 @@ def test_rowspan_in_a_later_column_is_carried_to_the_next_row():
         '<tr><td>a1</td><td rowspan="2">commun</td></tr><tr><td>a2</td></tr></table>'
     )
     assert html_to_text(html) == "A : a1 ; B : commun\nA : a2 ; B : commun"
+
+
+def test_header_row_is_kept_when_no_later_row_uses_it():
+    # one column, or only full-width rows below: nothing would repeat the first row
+    assert render_table([["a"], ["b"]]) == ["a", "b"]
+    assert render_table([["Psychologie", "100 % BRSS [1]"], ["[1] note", "[1] note"]]) == [
+        "Psychologie | 100 % BRSS [1]",
+        "[1] note",
+    ]
+
+
+def test_grid_keeps_text_cells_unmarked_rows_and_footnotes():
+    rows = [
+        ["Filière", "Emploi", "2.3", "3.1"],
+        ["Juridique", "Juriste junior", "X", ""],
+        ["Juridique", "Juriste", "", "X"],
+        ["Presse", "Chargé de presse", "", ""],
+        ["Autre", "", "X", ""],
+        ["Voir note", "Voir note", "Voir note", "Voir note"],
+    ]
+    assert render_table(rows) == [
+        "Filière | Emploi | 2.3 | 3.1",  # "Emploi" labels no mark, so the header is kept
+        "Juridique : Filière 2.3; Juriste junior",
+        "Juridique : Filière 3.1; Juriste",
+        "Presse : Chargé de presse",
+        "Autre : Filière 2.3",
+        "Voir note",
+    ]
+
+
+CORPUS = Path(__file__).parent.parent / "data" / "raw"
+
+
+def _table_words(html: str) -> set[str]:
+    """Words of the text inside tables, read without the renderer."""
+
+    class Words(HTMLParser):
+        depth = 0
+        found: set[str] = set()
+
+        def handle_starttag(self, tag, attrs):
+            self.depth += tag == "table"
+
+        def handle_endtag(self, tag):
+            self.depth -= tag == "table" and self.depth > 0
+
+        def handle_data(self, data):
+            if self.depth:
+                self.found |= set(re.findall(r"\w+", data))
+
+    parser = Words(convert_charrefs=True)
+    parser.found = set()
+    parser.feed(html)
+    parser.close()
+    return parser.found - {"x", "X"}  # marks are replaced by the headers they point to
+
+
+def _htmls(node: dict):
+    if node["type"] == "article":
+        d = node["data"]
+        yield d["id"], d.get("content") or d.get("texteHtml") or ""
+    for child in node.get("children", []):
+        yield from _htmls(child)
+
+
+@pytest.mark.skipif(not CORPUS.exists(), reason="needs `ragbench fetch` (the corpus)")
+def test_no_word_of_a_corpus_table_is_missing_from_its_rendering():
+    lost = {}
+    for path in CORPUS.glob("*.json"):
+        for article_id, html in _htmls(json.loads(path.read_text())):
+            if "<table" not in html.lower():
+                continue
+            missing = _table_words(html) - set(re.findall(r"\w+", html_to_text(html)))
+            if missing:
+                lost[article_id] = sorted(missing)[:5]
+    assert not lost
 
 
 def test_render_table_empty_and_header_only():
