@@ -17,10 +17,11 @@ import json
 import math
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 GUARD_CHARS_PER_TOKEN = 3
+_OUTPUT_LIMITS = ("max_tokens", "max_completion_tokens")
 
 
 def estimate_tokens(text: str, chars_per_token: float = 4) -> int:
@@ -39,6 +40,7 @@ class LLMResult:
     text: str
     usage: Usage
     model: str
+    usage_reported: bool = True  # False: the server sent no token counts, `usage` is zero
 
 
 class LLM(Protocol):
@@ -70,9 +72,11 @@ class BudgetExceeded(RuntimeError):
 class CostGuard:
     """Refuses a call when the worst case of that call would take the total past `max_usd`.
 
-    Worst case = estimated prompt tokens at the input price + `max_tokens` at the output price.
+    Worst case = estimated prompt tokens at the input price + the output limit of the request as
+    sent (`extra_body` can override `max_tokens`) at the output price.
     The prompt estimate is deliberately pessimistic (`GUARD_CHARS_PER_TOKEN`, French text and legal
-    vocabulary tokenise worse than 4 chars/token); `spent` is updated with the provider's real usage.
+    vocabulary tokenise worse than 4 chars/token); `spent` is updated with the provider's real usage,
+    or with the worst case when the reply carries none.
     """
 
     def __init__(self, max_usd: float, pricing: Pricing):
@@ -104,12 +108,23 @@ class GuardedLLM:
         self.last_cost = 0.0
 
     def complete(self, system: str, user: str, max_tokens: int) -> LLMResult:
-        self.guard.check(
+        priced = self.guard.pricing != ZERO_PRICING
+        limit = getattr(self.inner, "output_limit", lambda n: n)(max_tokens)
+        if limit is None:
+            if priced:
+                raise BudgetExceeded(
+                    "extra_body leaves the output length unbounded: the cap cannot be enforced"
+                )
+            limit = max_tokens
+        worst = Usage(
             estimate_tokens(system, GUARD_CHARS_PER_TOKEN)
             + estimate_tokens(user, GUARD_CHARS_PER_TOKEN),
-            max_tokens,
+            limit,
         )
+        self.guard.check(worst.input_tokens, worst.output_tokens)
         res = self.inner.complete(system, user, max_tokens)
+        if priced and not res.usage_reported:
+            res = replace(res, usage=worst)
         self.last_cost = self.guard.add(res.usage)
         return res
 
@@ -176,6 +191,15 @@ class OpenAICompatLLM:
         self.api_key = api_key or os.environ.get(api_key_env) or None
         self.name = f"openai-compat:{model}"
 
+    def output_limit(self, max_tokens: int) -> int | None:
+        """Most output tokens the request as sent can be billed for, `extra_body` included;
+        None when it cannot be told."""
+        body = {"max_tokens": max_tokens, "n": 1, **self.extra_body}
+        limits = [body[k] for k in _OUTPUT_LIMITS if k in body]
+        if not all(isinstance(x, int) and x > 0 for x in [*limits, body["n"]]):
+            return None
+        return max(limits) * body["n"]
+
     def complete(self, system: str, user: str, max_tokens: int) -> LLMResult:
         body = {
             "model": self.model,
@@ -199,8 +223,10 @@ class OpenAICompatLLM:
         # `reasoning_content` (gpt-oss, other reasoning models) is never the answer.
         text = message.get("content") or ""
         usage = data.get("usage") or {}
+        counts = (usage.get("prompt_tokens"), usage.get("completion_tokens"))
         return LLMResult(
             text,
-            Usage(int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))),
+            Usage(*(int(n or 0) for n in counts)),
             self.model,
+            usage_reported=None not in counts,
         )
