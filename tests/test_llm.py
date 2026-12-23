@@ -301,7 +301,6 @@ def test_error_messages_do_not_carry_the_password_of_the_url():
     assert "S3cretPass" not in str(e.value)
 
 
-
 def _capped(handler, max_usd=10.0):
     llm = _llm(handler, retry_delays=())  # one attempt per call: retries are tested below
     return GuardedLLM(llm, CostGuard(max_usd, Pricing(1000.0, 1000.0)))

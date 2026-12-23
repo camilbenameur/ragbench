@@ -86,10 +86,6 @@ class BudgetExceeded(RuntimeError):
 
 
 class LLMError(RuntimeError):
-    """The model server failed: no response, an HTTP error or an unreadable body."""
-
-
-class LLMError(RuntimeError):
     """The model server answered with an HTTP error or a body that cannot be read."""
 
 
@@ -173,7 +169,8 @@ class GuardedLLM:
             try:
                 self.guard.check(worst.input_tokens, worst.output_tokens)
             except BudgetExceeded as e:
-                raise _not_billed(e)  # that attempt is already counted
+                _not_billed(e)  # that attempt is already counted
+                raise
 
         if hasattr(self.inner, "on_server_error"):
             self.inner.on_server_error = before_retry_of_a_server_error
