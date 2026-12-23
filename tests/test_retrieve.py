@@ -52,6 +52,26 @@ def test_vector_returns_cosine_similarity_order(indexed_conn):
     assert [x.score for x in hits] == sorted((x.score for x in hits), reverse=True)
 
 
+def test_vector_search_can_use_the_hnsw_index(indexed_conn):
+    # the fixture table is too small for the planner to pick the index by itself; with sequential
+    # scans off it must still find a plan that uses it, which the query's shape can prevent
+    class Spy:
+        def execute(self, sql, params=None):
+            if sql.startswith("SELECT"):
+                self.query = (sql, params)
+            return indexed_conn.execute(sql, params)
+
+    spy = Spy()
+    retrieve.vector(spy, HashEmbedder().embed_queries(["durée légale"])[0], 5)
+    indexed_conn.execute("SET enable_seqscan = off")
+    try:
+        sql, params = spy.query
+        plan = "\n".join(r[0] for r in indexed_conn.execute("EXPLAIN " + sql, params))
+    finally:
+        indexed_conn.execute("RESET enable_seqscan")
+    assert "passages_embedding_hnsw" in plan, plan
+
+
 def test_hybrid_and_modes(indexed_conn):
     r = Retriever(indexed_conn, HashEmbedder())
     for mode in retrieve.MODES:
