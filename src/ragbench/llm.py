@@ -39,6 +39,11 @@ class LLMResult:
     text: str
     usage: Usage
     model: str
+    usage_reported: bool = True  # False when the server did not say what the call used
+
+
+class NotBilled(RuntimeError):
+    """The request was never sent or was refused: the provider has nothing to charge for it."""
 
 
 class LLM(Protocol):
@@ -72,7 +77,8 @@ class CostGuard:
 
     Worst case = estimated prompt tokens at the input price + `max_tokens` at the output price.
     The prompt estimate is deliberately pessimistic (`GUARD_CHARS_PER_TOKEN`, French text and legal
-    vocabulary tokenise worse than 4 chars/token); `spent` is updated with the provider's real usage.
+    vocabulary tokenise worse than 4 chars/token); `spent` is updated with the provider's real usage,
+    or with that worst case when the usage is unknown (see `GuardedLLM`).
     """
 
     def __init__(self, max_usd: float, pricing: Pricing):
@@ -82,21 +88,27 @@ class CostGuard:
         self.pricing = pricing
         self.spent = 0.0
 
-    def check(self, prompt_tokens: int, max_tokens: int) -> None:
+    def check(self, prompt_tokens: int, max_tokens: int) -> float:
         worst = self.pricing.cost(Usage(prompt_tokens, max_tokens))
         if self.spent + worst > self.max_usd:
             raise BudgetExceeded(
                 f"cap {self.max_usd:.4f} USD: spent {self.spent:.4f} + worst case of the next "
                 f"call {worst:.4f} would exceed it"
             )
+        return worst
 
     def add(self, usage: Usage) -> float:
-        c = self.pricing.cost(usage)
-        self.spent += c
-        return c
+        return self.charge(self.pricing.cost(usage))
+
+    def charge(self, usd: float) -> float:
+        self.spent += usd
+        return usd
 
 
 class GuardedLLM:
+    """A call that fails after it may have reached the model, or whose answer carries no usage,
+    is charged its worst case. Only `NotBilled` failures are free."""
+
     def __init__(self, inner: LLM, guard: CostGuard):
         self.inner = inner
         self.guard = guard
@@ -104,13 +116,22 @@ class GuardedLLM:
         self.last_cost = 0.0
 
     def complete(self, system: str, user: str, max_tokens: int) -> LLMResult:
-        self.guard.check(
+        worst = self.guard.check(
             estimate_tokens(system, GUARD_CHARS_PER_TOKEN)
             + estimate_tokens(user, GUARD_CHARS_PER_TOKEN),
             max_tokens,
         )
-        res = self.inner.complete(system, user, max_tokens)
-        self.last_cost = self.guard.add(res.usage)
+        try:
+            res = self.inner.complete(system, user, max_tokens)
+        except NotBilled:
+            raise
+        except Exception:
+            self.last_cost = self.guard.charge(worst)
+            raise
+        if res.usage_reported:
+            self.last_cost = self.guard.add(res.usage)
+        else:
+            self.last_cost = self.guard.charge(worst)
         return res
 
 
@@ -188,9 +209,21 @@ class OpenAICompatLLM:
             **self.extra_body,
         }
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-        r = self.client.post(self.url, json=body, headers=headers)
+        import httpx
+
+        try:
+            r = self.client.post(self.url, json=body, headers=headers)
+        except (
+            httpx.ConnectError,
+            httpx.ConnectTimeout,
+            httpx.PoolTimeout,
+            httpx.UnsupportedProtocol,
+            httpx.InvalidURL,
+        ) as e:
+            raise NotBilled(f"could not reach {self.url}: {type(e).__name__}: {e}") from e
         if r.status_code >= 400:
-            raise RuntimeError(f"{self.url} answered HTTP {r.status_code}: {r.text[:300]}")
+            failure = NotBilled if r.status_code < 500 else RuntimeError
+            raise failure(f"{self.url} answered HTTP {r.status_code}: {r.text[:300]}")
         data = r.json()
         try:
             message = data["choices"][0]["message"]
@@ -199,8 +232,10 @@ class OpenAICompatLLM:
         # `reasoning_content` (gpt-oss, other reasoning models) is never the answer.
         text = message.get("content") or ""
         usage = data.get("usage") or {}
+        counts = [usage.get(k) for k in ("prompt_tokens", "completion_tokens")]
         return LLMResult(
             text,
-            Usage(int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))),
+            Usage(*(int(c or 0) for c in counts)),
             self.model,
+            usage_reported=None not in counts,
         )

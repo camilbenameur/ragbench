@@ -168,3 +168,76 @@ def test_openai_compat_behind_the_cost_guard_uses_real_usage():
 def test_guard_estimate_is_more_pessimistic_than_the_plain_estimate():
     text = "x" * 300
     assert estimate_tokens(text, 3) > estimate_tokens(text)
+
+
+def _capped(handler, max_usd=10.0):
+    return GuardedLLM(_llm(handler), CostGuard(max_usd, Pricing(1000.0, 1000.0)))
+
+
+def _raises(exc):
+    def handler(request):
+        raise exc("simulated", request=request)
+
+    return handler
+
+
+WORST_OF_HELLO = (2 + 100) * 1000 / 1e6  # "hello" is 2 guard tokens, max_tokens = 100
+
+
+@pytest.mark.parametrize(
+    "failure", ["ReadTimeout", "RemoteProtocolError", "500", "not json", "shape"]
+)
+def test_a_call_that_may_have_been_billed_is_charged_the_worst_case(failure):
+    import httpx
+
+    responses = {"500": (500, "boom"), "not json": (200, "<html>"), "shape": (200, "{}")}
+    if failure in responses:
+        status, text = responses[failure]
+        g = _capped(lambda r: httpx.Response(status, text=text))
+    else:
+        g = _capped(_raises(getattr(httpx, failure)))
+    with pytest.raises((RuntimeError, ValueError, httpx.HTTPError)):
+        g.complete("", "hello", 100)
+    assert g.guard.spent == pytest.approx(WORST_OF_HELLO)
+
+
+@pytest.mark.parametrize("usage", [None, {}, {"prompt_tokens": 12}])
+def test_an_answer_without_usage_is_charged_the_worst_case(usage):
+    import httpx
+
+    body = _reply("x")
+    body["usage"] = usage
+    g = _capped(lambda r: httpx.Response(200, json=body))
+    assert g.complete("", "hello", 100).text == "x"
+    assert g.guard.spent == pytest.approx(WORST_OF_HELLO)
+
+
+@pytest.mark.parametrize("failure", ["400", "429", "ConnectError", "ConnectTimeout"])
+def test_a_refused_request_is_not_charged(failure):
+    import httpx
+
+    if failure.isdigit():
+        g = _capped(lambda r: httpx.Response(int(failure), text="no"))
+    else:
+        g = _capped(_raises(getattr(httpx, failure)))
+    with pytest.raises(RuntimeError):
+        g.complete("", "hello", 100)
+    assert g.guard.spent == 0.0
+
+
+def test_timeouts_alone_reach_the_cap():
+    import httpx
+
+    sent = []
+
+    def handler(request):
+        sent.append(1)
+        raise httpx.ReadTimeout("simulated", request=request)
+
+    g = _capped(handler, max_usd=WORST_OF_HELLO * 2.5)
+    for _ in range(2):
+        with pytest.raises(httpx.ReadTimeout):
+            g.complete("", "hello", 100)
+    with pytest.raises(BudgetExceeded):
+        g.complete("", "hello", 100)
+    assert len(sent) == 2
