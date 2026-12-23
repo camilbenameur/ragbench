@@ -346,8 +346,10 @@ def make_embed_handler(cfg: AwsConfig, workdir: Path, embedders: dict, s3=None):
         out = embed_mod.embed_shard(
             local / "passages.jsonl", local / "emb" / name, shard, n, loaded[name]
         )
-        key = f"{prefix}/embeddings/{name}/{out.name}"
-        put_file(s3, cfg.corpus_bucket, key, out, "application/octet-stream")
+        types = {".npy": "application/octet-stream", ".json": "application/json"}
+        for f in (out, out.with_suffix(".json")):  # the merge needs the sidecar
+            key = f"{prefix}/embeddings/{name}/{f.name}"
+            put_file(s3, cfg.corpus_bucket, key, f, types[f.suffix])
 
     return handle
 

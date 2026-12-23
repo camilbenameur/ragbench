@@ -3,7 +3,8 @@
 The cache is a directory ``data/embeddings`` holding one ``.npy`` file per shard plus a
 ``meta.json`` that records the model, the hash of the passages file and the shard layout. A
 shard is computed independently, so the work can be spread over several processes (see
-``ragbench embed --shard i/n``) and merged afterwards.
+``ragbench embed --shard i/n``) and merged afterwards. Each shard has a ``.json`` sidecar with
+the same provenance, so that a merge never mixes shards of different inputs.
 """
 
 from __future__ import annotations
@@ -144,13 +145,23 @@ def load_passages(path: Path) -> list[dict]:
 def embed_shard(
     passages_path: Path, cache_dir: Path, shard: int, n_shards: int, embedder: Embedder
 ) -> Path:
+    digest = file_sha256(passages_path)
     passages = load_passages(passages_path)
     lo, hi = shard_bounds(len(passages), shard, n_shards)
     cache_dir.mkdir(parents=True, exist_ok=True)
     vecs = embedder.embed_passages([p["embed_text"] for p in passages[lo:hi]])
     out = cache_dir / f"shard-{shard:03d}-of-{n_shards:03d}.npy"
+    sidecar = out.with_suffix(".json")
+    sidecar.unlink(missing_ok=True)  # an interrupted run must not leave an older description
     np.save(out, vecs)
+    revision = getattr(embedder, "revision", None)
+    origin = _shard_origin(digest, embedder.name, revision, lo, hi)
+    sidecar.write_text(json.dumps(origin) + "\n")
     return out
+
+
+def _shard_origin(digest: str, model: str, revision: str | None, lo: int, hi: int) -> dict:
+    return {"passages_sha256": digest, "model": model, "revision": revision, "bounds": [lo, hi]}
 
 
 def library_versions() -> dict[str, str]:
@@ -169,11 +180,21 @@ def merge_shards(
     model_name: str = MODEL_NAME,
     model_revision: str | None = MODEL_REVISION,
 ) -> Path:
+    digest = file_sha256(passages_path)
     passages = load_passages(passages_path)
     parts = []
     for s in range(n_shards):
         f = cache_dir / f"shard-{s:03d}-of-{n_shards:03d}.npy"
         lo, hi = shard_bounds(len(passages), s, n_shards)
+        again = f"run `ragbench embed --shard {s + 1}/{n_shards}` again"
+        sidecar = f.with_suffix(".json")
+        if not sidecar.exists():
+            raise ValueError(f"{sidecar} is missing, the origin of {f.name} is unknown; {again}")
+        origin = json.loads(sidecar.read_text())
+        wanted = _shard_origin(digest, model_name, model_revision, lo, hi)
+        differs = [k for k, v in wanted.items() if origin.get(k) != v]
+        if differs:
+            raise ValueError(f"{f.name} is stale ({', '.join(differs)} differ); {again}")
         arr = np.load(f)
         if arr.shape != (hi - lo, DIM):
             raise ValueError(f"{f} has shape {arr.shape}, expected {(hi - lo, DIM)}")
@@ -186,7 +207,7 @@ def merge_shards(
         "libraries": library_versions(),
         "dim": DIM,
         "n": int(mat.shape[0]),
-        "passages_sha256": file_sha256(passages_path),
+        "passages_sha256": digest,
         "shards": n_shards,
     }
     (cache_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")

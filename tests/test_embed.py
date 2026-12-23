@@ -30,10 +30,75 @@ def test_shards_merge_and_cache_checks_the_source(tmp_path, passages):
     e = embed.HashEmbedder()
     for s in range(2):
         embed.embed_shard(p, cache, s, 2, e)
-    embed.merge_shards(p, cache, 2, model_name=e.name)
+    embed.merge_shards(p, cache, 2, model_name=e.name, model_revision=None)
     mat = embed.load_cache(p, cache)
     expected = e.embed_passages([x["embed_text"] for x in passages])
     assert np.allclose(mat, expected)
     p.write_text(p.read_text() + "\n")  # passages file changed: cache must be refused
     with pytest.raises(ValueError, match="different passages"):
         embed.load_cache(p, cache)
+
+
+def _two_shards(tmp_path, passages):
+    import json
+
+    p = tmp_path / "passages.jsonl"
+    p.write_text("".join(json.dumps(x) + "\n" for x in passages))
+    cache = tmp_path / "emb"
+    e = embed.HashEmbedder()
+    for s in range(2):
+        embed.embed_shard(p, cache, s, 2, e)
+    return p, cache, e
+
+
+def _merge(p, cache, name, revision=None):
+    return embed.merge_shards(p, cache, 2, model_name=name, model_revision=revision)
+
+
+def test_merge_refuses_a_shard_computed_from_other_passages(tmp_path, passages):
+    import json
+
+    p, cache, e = _two_shards(tmp_path, passages)
+    changed = [{**x, "embed_text": x["embed_text"] + " modifié"} for x in passages]
+    p.write_text("".join(json.dumps(x) + "\n" for x in changed))  # same number of rows
+    embed.embed_shard(p, cache, 0, 2, e)  # shard 2 of 2 is not recomputed
+    with pytest.raises(ValueError, match="shard-001-of-002.*passages_sha256"):
+        _merge(p, cache, e.name)
+    assert not (cache / "meta.json").exists()
+
+
+def test_merge_refuses_a_shard_from_another_model_or_revision(tmp_path, passages):
+    p, cache, e = _two_shards(tmp_path, passages)
+    with pytest.raises(ValueError, match="model"):
+        _merge(p, cache, "other/model")
+    with pytest.raises(ValueError, match="revision"):
+        _merge(p, cache, e.name, revision="abc")
+    _merge(p, cache, e.name)
+
+
+def test_merge_refuses_a_shard_that_does_not_say_where_it_comes_from(tmp_path, passages):
+    p, cache, e = _two_shards(tmp_path, passages)
+    (cache / "shard-000-of-002.json").unlink()
+    with pytest.raises(ValueError, match="embed --shard 1/2"):
+        _merge(p, cache, e.name)
+
+
+def test_the_queue_worker_uploads_the_shard_with_its_sidecar(tmp_path, passages, monkeypatch):
+    import json
+
+    from ragbench import aws
+
+    def pull(cfg, prefix, dest, names=None, s3=None):
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "passages.jsonl").write_text("".join(json.dumps(x) + "\n" for x in passages))
+
+    keys = []
+    monkeypatch.setattr(aws, "pull_snapshot", pull)
+    monkeypatch.setattr(aws, "put_file", lambda s3, bucket, key, *a, **kw: keys.append(key))
+    cfg = aws.AwsConfig.from_env({"AWS_ENDPOINT_URL": "http://127.0.0.1:4566"})
+    handler = aws.make_embed_handler(cfg, tmp_path, {"hash": embed.HashEmbedder}, s3=object())
+    handler(aws.embed_task("snapshots/x", 0, 2, "hash"))
+    assert keys == [
+        "snapshots/x/embeddings/hash/shard-000-of-002.npy",
+        "snapshots/x/embeddings/hash/shard-000-of-002.json",
+    ]
