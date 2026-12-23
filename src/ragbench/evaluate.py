@@ -44,6 +44,16 @@ def machine_info() -> dict:
     }
 
 
+def database_info(conn) -> dict:
+    """PostgreSQL and pgvector versions: whether a query uses the approximate HNSW index, and so
+    what it returns, depends on the server."""
+    (server,) = conn.execute("SHOW server_version").fetchone()
+    (pgvector,) = conn.execute(
+        "SELECT extversion FROM pg_extension WHERE extname = 'vector'"
+    ).fetchone()
+    return {"postgresql": server, "pgvector": pgvector}
+
+
 def run_mode(retriever: Retriever, questions: list[Question], mode: str) -> list[dict]:
     """One record per answerable question: scores, latency (query embedding included).
 
@@ -170,6 +180,9 @@ def render_markdown(r: dict) -> str:
     if r.get("machine"):
         m = r["machine"]
         L.append(f"- machine: {m['cpu']}, {m['cpu_count']} logical CPUs, {m['platform']}")
+    if r.get("database"):
+        d = r["database"]
+        L.append(f"- database: PostgreSQL {d['postgresql']}, pgvector {d['pgvector']}")
     L += [
         f"- metrics at article level (passages collapsed to articles); bootstrap "
         f"{r['bootstrap']['resamples']} paired resamples of questions, 95% percentile interval",

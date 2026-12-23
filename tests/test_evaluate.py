@@ -1,9 +1,11 @@
+import json
 import time
 
 import pytest
 
-from ragbench import answer_eval, evaluate
+from ragbench import answer_eval, cli, evaluate
 from ragbench.questions import Question
+from ragbench.retrieve import Retriever
 
 
 def test_score_ranking_exact_values():
@@ -119,3 +121,31 @@ def test_machine_info_names_the_cpu_and_the_report_prints_it():
     )
     rep.update(embedding_model="x", rrf_k=60, candidates=100)
     assert "machine:" in evaluate.render_markdown(rep)
+
+
+def test_eval_records_the_postgresql_and_pgvector_versions(
+    indexed_conn, passages, tmp_path, monkeypatch
+):
+    """The planner, hence the use of the approximate index, depends on the server version."""
+    processed = tmp_path / "processed"
+    processed.mkdir()
+    (processed / "passages.jsonl").write_text("".join(json.dumps(p) + "\n" for p in passages))
+    questions = tmp_path / "questions.jsonl"
+    question = {
+        "id": "q1", "question": "durée légale du travail", "expected_ids": ["A1"],
+        "answerable": True, "author": "human", "split": "test",
+    }  # fmt: skip
+    questions.write_text(json.dumps(question) + "\n")
+    monkeypatch.setattr(cli, "_retriever", lambda args, **kw: Retriever(indexed_conn))
+    out = tmp_path / "results"
+    argv = ["--data", str(tmp_path), "eval", "--questions", str(questions), "--modes", "lexical"]
+    assert cli.main([*argv, "--out", str(out), "--bootstrap", "10"]) == 0
+
+    (server,) = indexed_conn.execute("SHOW server_version").fetchone()
+    (pgvector,) = indexed_conn.execute(
+        "SELECT extversion FROM pg_extension WHERE extname = 'vector'"
+    ).fetchone()
+    report = json.loads(next(out.glob("*.json")).read_text())
+    assert report["database"] == {"postgresql": server, "pgvector": pgvector}
+    text = next(out.glob("*.md")).read_text()
+    assert f"- database: PostgreSQL {server}, pgvector {pgvector}" in text
