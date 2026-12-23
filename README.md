@@ -93,6 +93,8 @@ The test set (`evals/questions.jsonl`) has 45 questions written from articles dr
 
 `infra/terraform` defines 15 AWS resources: nine main objects (two S3 buckets, an SQS queue with a dead-letter queue, a DynamoDB table, a Secrets Manager secret, an IAM role and policy, and a CloudWatch log group) and six that configure them (bucket versioning, two public-access blocks, the dead-letter redrive policy, the secret's version and the policy attachment). `ragbench aws ...` uses them (snapshots, embedding workers, request log) except the log group, which is provisioned but never written to. Everything is tested against the Floci emulator; the Terraform provider and the Python code both refuse non-loopback endpoints. `Dockerfile` and `docker-compose.yml` have not been built or run (their headers say so); only their structure is tested. `deploy/vm/` holds the scripts of the author's own ARM demo VM, not a supported install path.
 
+The commands below are for Linux. `install-tools.sh` puts Terraform in `~/.local/bin`, which must be on `PATH`, and replaces a `terraform` of another version there; set `BIN_DIR` to install it elsewhere, and put that directory first on `PATH`.
+
 ```bash
 scripts/install-tools.sh all && scripts/floci.sh up && scripts/infra-test.sh   # fmt, validate, apply, empty second plan
 AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration

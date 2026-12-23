@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs Terraform and the Floci AWS emulator for the current user (no sudo, no Docker).
+# Installs Terraform and the Floci AWS emulator for the current user (no sudo, no Docker). Linux only.
 #   - Terraform: official zip from releases.hashicorp.com, checked against the signed SHA256SUMS
 #     (GPG, pinned HashiCorp fingerprint) when gpg is available, and always against the sha256.
 #   - Floci: release binary from github.com/floci-io/floci, checked against sha256sums.txt and, when
@@ -12,6 +12,11 @@ FLOCI_VERSION="${FLOCI_VERSION:-2.6.0}"
 HASHICORP_FPR="C874011F0AB405110D02105534365D9472D7468F"
 BIN="${BIN_DIR:-${HOME}/.local/bin}"
 SHARE="${HOME}/.local/share/floci"
+
+if [ "$(uname -s)" != Linux ]; then
+  echo "Linux only: this script installs Linux binaries (found $(uname -s))" >&2
+  exit 2
+fi
 
 case "$(uname -m)" in
   x86_64) ARCH=amd64 ;;

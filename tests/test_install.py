@@ -86,3 +86,21 @@ def test_the_embedded_postgres_stops_when_the_process_exits(tmp_path):
     if left_running:
         pgserver.get_server(tmp_path / "pgdata").cleanup()
     assert not left_running
+
+
+def test_install_tools_stops_on_anything_but_linux(tmp_path):
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "uname").write_text('#!/bin/sh\n[ "$1" = -m ] && echo arm64 || echo Darwin\n')
+    (fake / "curl").write_text('#!/bin/sh\necho "$@" >> "$CURL_LOG"\nexit 1\n')
+    for f in fake.iterdir():
+        f.chmod(0o755)
+    env = {
+        "PATH": f"{fake}:{os.environ['PATH']}",
+        "HOME": str(tmp_path),
+        "CURL_LOG": str(tmp_path / "curl.log"),
+    }
+    script = str(ROOT / "scripts" / "install-tools.sh")
+    r = subprocess.run(["bash", script], env=env, capture_output=True, text=True)
+    assert r.returncode == 2 and "Linux" in r.stderr, r.stderr
+    assert not (tmp_path / "curl.log").exists() and not (tmp_path / ".local").exists()
