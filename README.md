@@ -27,13 +27,13 @@ Answers from gpt-oss-20b (open weights), served through an OpenAI-compatible end
 
 | Measure | Result |
 |---|---|
-| Answerable, answered with checked citations | 28 of 45 [0.48, 0.75] |
-| Answerable, citing an expected article | 24 of 45 [0.39, 0.67] |
+| Answerable, answered with checked citations | 29 of 45 [0.50, 0.77] |
+| Answerable, citing an expected article | 25 of 45 [0.41, 0.69] |
 | Answerable, refused (5 by the evidence gate, 3 by the model) | 8 of 45 |
-| Answerable, withheld by the citation checker | 9 of 45 |
+| Answerable, withheld by the citation checker | 8 of 45 |
 | Unanswerable, correctly refused | 15 of 15 [0.80, 1.00] |
 
-The system never answered a question the corpus cannot answer, at the price of 17 answerable questions without an answer. The run was made with llama.cpp, MXFP4 weights, a 4-core ARM CPU and reasoning effort low; those settings are not recorded in the committed files, which name only the model, so the figures can be replayed but a fresh run would not be identical. Runs recorded from now on store their generation settings with the answers. Report: [evals/results/2026-12-07-202721-answers-test-gpt-oss-20b.md](evals/results/2026-12-07-202721-answers-test-gpt-oss-20b.md); the raw answers replay with `ragbench answer-eval --recorded evals/recorded/test-gpt-oss-20b.jsonl`.
+The system never answered a question the corpus cannot answer, at the price of 16 answerable questions without an answer. The run was made with llama.cpp, MXFP4 weights, a 4-core ARM CPU and reasoning effort low; those settings are not recorded in the committed files, which name only the model, so the figures can be replayed but a fresh run would not be identical. Runs recorded from now on store their generation settings with the answers. Report: [evals/results/2026-12-23-222005-answers-test-gpt-oss-20b.md](evals/results/2026-12-23-222005-answers-test-gpt-oss-20b.md); the raw answers replay with `ragbench answer-eval --recorded evals/recorded/test-gpt-oss-20b.jsonl`.
 
 ### Example
 
