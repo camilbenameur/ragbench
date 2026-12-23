@@ -1,3 +1,4 @@
+import json
 import time
 
 import pytest
@@ -66,6 +67,14 @@ def test_either_dev_marker_makes_a_retrieval_report_unpublishable(author, split)
     per_mode = {"lexical": rows([1, 0, 1, 1])}
     rep = evaluate.build_report([q(author, split)], per_mode, {}, n_boot=50)
     assert rep["publishable"] is False
+
+
+def test_a_retrieval_report_with_nothing_scored_is_valid_json_and_renders_n_a(tmp_path):
+    meta = {"embedding_model": "n/a", "rrf_k": 60, "candidates": 100}
+    rep = evaluate.build_report([], {"lexical": [], "vector": []}, meta, n_boot=50)
+    j, m = evaluate.write_report(rep, tmp_path)
+    json.loads(j.read_text(), parse_constant=lambda c: pytest.fail(f"{c} is not JSON"))
+    assert "n/a / n/a" in m.read_text()
 
 
 def test_a_test_split_report_is_publishable():

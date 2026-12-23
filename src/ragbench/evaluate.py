@@ -79,13 +79,13 @@ def summarise(
         lat = [r["latency_ms"] for r in rows]
         entry: dict = {
             "n": len(rows),
-            "latency_ms_p50": metrics.percentile(lat, 50),
-            "latency_ms_p95": metrics.percentile(lat, 95),
+            "latency_ms_p50": metrics.none_if_nan(metrics.percentile(lat, 50)),
+            "latency_ms_p95": metrics.none_if_nan(metrics.percentile(lat, 95)),
         }
         for m in METRIC_NAMES:
             vals = [r[m] for r in rows]
-            lo, hi = metrics.bootstrap_ci(vals, n_boot, seed=seed)
-            entry[m] = {"mean": statistics.fmean(vals) if vals else float("nan"), "ci95": [lo, hi]}
+            ci = [metrics.none_if_nan(x) for x in metrics.bootstrap_ci(vals, n_boot, seed=seed)]
+            entry[m] = {"mean": statistics.fmean(vals) if vals else None, "ci95": ci}
         summary[mode] = entry
     pairs = []
     for a, b in itertools.combinations([m for m in MODES if m in per_mode], 2):
@@ -96,7 +96,7 @@ def summarise(
             xa = [ra[i][m] for i in ids]
             xb = [rb[i][m] for i in ids]
             lo, hi = metrics.paired_bootstrap_ci(xa, xb, n_boot, seed=seed)
-            diff = (statistics.fmean(xa) - statistics.fmean(xb)) if ids else float("nan")
+            diff = (statistics.fmean(xa) - statistics.fmean(xb)) if ids else None
             pairs.append(
                 {
                     "a": a,
@@ -104,7 +104,7 @@ def summarise(
                     "metric": m,
                     "n": len(ids),
                     "diff_a_minus_b": diff,
-                    "ci95": [lo, hi],
+                    "ci95": [metrics.none_if_nan(lo), metrics.none_if_nan(hi)],
                 }
             )
     return summary, pairs
@@ -150,8 +150,8 @@ def build_report(
     }
 
 
-def _fmt(x: float) -> str:
-    return "n/a" if x != x else f"{x:.3f}"
+def _fmt(x: float | None, spec: str = ".3f") -> str:
+    return "n/a" if x is None else format(x, spec)
 
 
 def render_markdown(r: dict) -> str:
@@ -185,7 +185,7 @@ def render_markdown(r: dict) -> str:
         L.append(
             f"| {mode} | "
             + " | ".join(cells)
-            + f" | {e['latency_ms_p50']:.1f} / {e['latency_ms_p95']:.1f} |"
+            + f" | {_fmt(e['latency_ms_p50'], '.1f')} / {_fmt(e['latency_ms_p95'], '.1f')} |"
         )
     L += [
         "",
@@ -200,8 +200,8 @@ def render_markdown(r: dict) -> str:
     ]
     for p in r["paired_differences"]:
         L.append(
-            f"| {p['a']} | {p['b']} | {p['metric']} | {p['diff_a_minus_b']:+.3f} | "
-            f"[{p['ci95'][0]:+.3f}, {p['ci95'][1]:+.3f}] |"
+            f"| {p['a']} | {p['b']} | {p['metric']} | {_fmt(p['diff_a_minus_b'], '+.3f')} | "
+            f"[{_fmt(p['ci95'][0], '+.3f')}, {_fmt(p['ci95'][1], '+.3f')}] |"
         )
     L += ["", "An interval that contains 0 means the data cannot tell the two modes apart.", ""]
     return "\n".join(L)
@@ -212,6 +212,6 @@ def write_report(report: dict, out_dir: Path, tag: str = "") -> tuple[Path, Path
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
     stem = f"{stamp}{'-' + tag if tag else ''}"
     j, m = out_dir / f"{stem}.json", out_dir / f"{stem}.md"
-    j.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    j.write_text(json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
     m.write_text(render_markdown(report))
     return j, m
