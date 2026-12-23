@@ -10,6 +10,12 @@ All notable changes to this project are documented here. The format follows
   `hybrid-bm25` (BM25 and vector, fused with RRF). `ragbench index` builds the BM25 tables
   (`--bm25-only` adds them to an existing index without embeddings), and the retrieval report
   records k1 and b. Nothing was tuned, and no result is published for these modes.
+- A `-rerank` mode for each of the five first stages: the cross-encoder
+  `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` (pinned revision, safetensors, float32, CPU)
+  reorders the best 30 passages (`--rerank-depth`) and the rest is dropped. Its weights are only
+  downloaded when such a mode is asked for. `--candidates` sets how many passages each first-stage
+  ranker returns, and the retrieval report records the reranker, its revision and the depth. No
+  result is published for these modes.
 
 ### Fixed
 - Lexical search stemmed the question twice (`salarié` became `salar`, which matches nothing), so

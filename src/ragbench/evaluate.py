@@ -166,6 +166,14 @@ def render_markdown(r: dict) -> str:
         + f"; RRF k = {r['rrf_k']}; "
         f"candidates per ranker = {r['candidates']}",
         *([f"- BM25 k1 = {r['bm25_k1']}, b = {r['bm25_b']}"] if "bm25_k1" in r else []),
+        *(
+            [
+                f"- reranker: {r['reranker']} @ {(r.get('reranker_revision') or 'n/a')[:12]}; "
+                f"depth = {r['rerank_depth']} passages"
+            ]
+            if r.get("reranker")
+            else []
+        ),
         f"- corpus lock: {r.get('corpus', 'n/a')}; code commit: {r['git_commit']}",
     ]
     if r.get("machine"):

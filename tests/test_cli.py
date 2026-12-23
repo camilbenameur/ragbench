@@ -1,4 +1,5 @@
 import argparse
+import json
 
 import pytest
 
@@ -121,11 +122,12 @@ def test_only_the_models_that_the_modes_need_are_loaded(monkeypatch, modes, embe
 
     monkeypatch.setattr(db, "connect", lambda data: None)
     a = argparse.Namespace(
-        data=None, fake_embedder=True, threads=None, rrf_k=60, bm25_k1=1.5, bm25_b=0.5
-    )
+        data=None, fake_embedder=True, threads=None, rrf_k=60, bm25_k1=1.5, bm25_b=0.5,
+        candidates=50, rerank_depth=7,
+    )  # fmt: skip
     r = cli._retriever(a, modes)
     assert (r.embedder is not None, r.reranker is not None) == (embedder, reranker)
-    assert (r.bm25_k1, r.bm25_b) == (1.5, 0.5)
+    assert (r.bm25_k1, r.bm25_b, r.candidates, r.rerank_depth) == (1.5, 0.5, 50, 7)
 
 
 def test_an_unknown_mode_is_refused_before_any_model_is_loaded():
@@ -146,3 +148,37 @@ def test_index_bm25_only_needs_neither_passage_file_nor_embeddings(
         assert retrieve.bm25(indexed_conn, "préavis de licenciement") == before != []
     finally:
         db.build_bm25(indexed_conn)  # the database is shared with the other tests
+
+
+@pytest.mark.parametrize(
+    "mode, reranker", [("hybrid-bm25-rerank", "overlap-test-reranker"), ("hybrid-bm25", None)]
+)
+def test_eval_passes_the_retrieval_options_and_records_the_reranker(
+    monkeypatch, tmp_path, indexed_conn, passages, mode, reranker
+):
+    from ragbench import db
+
+    monkeypatch.setattr(db, "connect", lambda data: indexed_conn)
+    (tmp_path / "processed").mkdir()
+    (tmp_path / "processed" / "passages.jsonl").write_text(
+        "".join(json.dumps(p) + "\n" for p in passages)
+    )
+    questions = tmp_path / "q.jsonl"
+    question = {
+        "id": "d1", "question": "préavis de licenciement", "expected_ids": ["A3"],
+        "answerable": True, "author": "draft-dev", "split": "dev",
+    }  # fmt: skip
+    questions.write_text(json.dumps(question) + "\n")
+    argv = [
+        "--data", str(tmp_path), "--lock", str(tmp_path / "none.json"), "eval",
+        "--questions", str(questions), "--modes", mode, "--out", str(tmp_path / "out"),
+        "--fake-embedder", "--candidates", "4", "--rerank-depth", "2", "--bootstrap", "50",
+    ]  # fmt: skip
+    assert cli.main(argv) == 0
+    (report,) = (tmp_path / "out").glob("*.json")
+    r = json.loads(report.read_text())
+    assert r["candidates"] == 4
+    assert (r["reranker"], r["reranker_revision"]) == (reranker, None)
+    assert r["rerank_depth"] == (2 if reranker else None)
+    ranked = r["per_question"][mode][0]["top10"]
+    assert len(ranked) == (2 if reranker else 4)  # one passage per article in the fixtures

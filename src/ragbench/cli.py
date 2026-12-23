@@ -135,9 +135,11 @@ def _retriever(args, modes: Iterable[str] = ("hybrid",)):
         db.connect(args.data),
         emb,
         rrf_k=args.rrf_k,
+        candidates=args.candidates,
         bm25_k1=args.bm25_k1,
         bm25_b=args.bm25_b,
         reranker=reranker,
+        rerank_depth=args.rerank_depth,
     )
 
 
@@ -247,6 +249,9 @@ def cmd_eval(args) -> int:
         "candidates": r.candidates,
         "bm25_k1": r.bm25_k1,
         "bm25_b": r.bm25_b,
+        "reranker": r.reranker.name if r.reranker else None,
+        "reranker_revision": getattr(r.reranker, "revision", None),
+        "rerank_depth": r.rerank_depth if r.reranker else None,
         "corpus": corpus,
         "questions_file": str(args.questions),
         "split_filter": args.split,
@@ -537,6 +542,18 @@ def main(argv: list[str] | None = None) -> int:
         sp.add_argument("--rrf-k", type=int, default=retrieve_mod.DEFAULT_RRF_K)
         sp.add_argument("--bm25-k1", type=float, default=retrieve_mod.DEFAULT_BM25_K1)
         sp.add_argument("--bm25-b", type=float, default=retrieve_mod.DEFAULT_BM25_B)
+        sp.add_argument(
+            "--candidates",
+            type=int,
+            default=retrieve_mod.DEFAULT_CANDIDATES,
+            help="passages taken from each first-stage ranker",
+        )
+        sp.add_argument(
+            "--rerank-depth",
+            type=int,
+            default=retrieve_mod.DEFAULT_RERANK_DEPTH,
+            help="passages read by the cross-encoder in the *-rerank modes",
+        )
         sp.add_argument("--threads", type=int, default=None)
         sp.add_argument("--fake-embedder", action="store_true", help=argparse.SUPPRESS)
 

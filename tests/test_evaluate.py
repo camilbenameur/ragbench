@@ -66,6 +66,15 @@ def test_the_report_records_the_bm25_parameters():
     assert "BM25 k1 = 1.2, b = 0.75" in evaluate.render_markdown(rep)
 
 
+def test_the_report_names_the_reranker_its_revision_and_its_depth():
+    rep = evaluate.build_report([q("llm-drafted", "test")], {"bm25": rows([1])}, {}, n_boot=50)
+    rep.update(embedding_model="x", rrf_k=60, candidates=100)
+    rep.update(reranker=None, reranker_revision=None, rerank_depth=None)
+    assert "reranker" not in evaluate.render_markdown(rep)
+    rep.update(reranker="ce", reranker_revision="a" * 40, rerank_depth=30)
+    assert "- reranker: ce @ aaaaaaaaaaaa; depth = 30 passages" in evaluate.render_markdown(rep)
+
+
 def q(author, split):
     return Question("x1", "une question ?", ["A"], True, author, split)
 
