@@ -89,6 +89,11 @@ class E5Embedder:
                 out[idx] = pooled.numpy()
         return out
 
+    def count_cut(self, texts: list[str]) -> int:
+        """How many passages are longer than the model reads: their end is not in the vector."""
+        ids = self.tok([PASSAGE_PREFIX + t for t in texts], truncation=False, verbose=False)
+        return sum(len(x) > self.max_length for x in ids["input_ids"])
+
     def embed_queries(self, texts: list[str]) -> np.ndarray:
         return self._encode([QUERY_PREFIX + t for t in texts])
 
