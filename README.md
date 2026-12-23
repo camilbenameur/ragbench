@@ -100,7 +100,7 @@ AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration
 
 ## Limits
 
-- The evidence gate's threshold (`--min-evidence`, 0.87) was read off the 10 dev questions and is not calibrated.
+- The evidence gate's threshold (`--min-evidence`, 0.87) was read off the first 10 dev questions and is not calibrated.
 - The citation checker verifies provenance (ids and quotes come from the retrieved passages), not that a quote supports the claim.
 - The test questions were drafted by an LLM from the target article, not written by users or lawyers; the review steps are described in [evals/README.md](evals/README.md) but are not reproducible from this repository. Extra expected articles on 8 Syntec questions may have been found with the lexical search that is being scored.
 - Answers come from one open-weight model in one run; a larger or hosted model was not tried.

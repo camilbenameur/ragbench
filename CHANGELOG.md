@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- 35 dev questions (45 in all), balanced over five kinds and drafted by an LLM from the corpus.
+  They are for development only and no result is published from them.
 - Retrieval modes `bm25` (Okapi BM25 in SQL over the indexed lexemes, k1 = 1.2, b = 0.75) and
   `hybrid-bm25` (BM25 and vector, fused with RRF). `ragbench index` builds the BM25 tables
   (`--bm25-only` adds them to an existing index without embeddings), and the retrieval report
