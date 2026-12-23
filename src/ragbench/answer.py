@@ -57,12 +57,16 @@ If the passages do not contain the answer, reply {"refusal": true, "answer": nul
 Never cite an id that is not in the provided passages."""
 
 _ID_RE = re.compile(r"\b(?:LEGIARTI|KALIARTI)\d{12}\b", re.IGNORECASE)
-# Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "D. 1234-5-6").
-_NUM_RE = re.compile(r"\b([LRD])\.?\s?(\d{4}-\d+(?:-\d+)*)\b")
+# Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "D. 1234-5-6"). Models also write
+# them in lower case or with typographic hyphens (U+2010 to U+2013).
+_NUM_RE = re.compile(
+    r"\b([LRD])\.?\s?(\d{4}[-\u2010-\u2013]\d+(?:[-\u2010-\u2013]\d+)*)\b", re.IGNORECASE
+)
+_HYPHENS = str.maketrans(dict.fromkeys(map(chr, range(0x2010, 0x2014)), "-"))
 
 
 def _num_key(letter: str, number: str) -> str:
-    return f"{letter.upper()}{number}"
+    return f"{letter.upper()}{number.translate(_HYPHENS)}"
 
 
 def neutralise(text: str, attribute: bool = False) -> str:

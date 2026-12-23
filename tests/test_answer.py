@@ -280,6 +280,16 @@ def test_article_number_written_in_the_answer_must_belong_to_a_retrieved_article
     assert len(probs) == 1 and "L3121-99" in probs[0]
 
 
+@pytest.mark.parametrize("number", ["L.\u202f9999\u201199", "L. 9999\u201099", "l. 9999-99"])
+def test_forged_article_number_is_checked_whatever_the_typography(number):
+    passages = [{**P[0], "display_num": "L. 3121-27"}]
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}]
+    probs = verify_citations(Parsed(False, f"Voir {number}.", quote), passages)
+    assert len(probs) == 1 and number in probs[0]
+    real = number.replace("9999", "3121").replace("99", "27")
+    assert verify_citations(Parsed(False, f"Voir {real}.", quote), passages) == []
+
+
 def test_lowercase_article_id_in_the_answer_is_still_checked():
     parsed = Parsed(
         False,
