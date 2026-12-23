@@ -169,6 +169,7 @@ def test_the_access_log_keeps_the_question_only_with_log_text(flags, logged, mon
     monkeypatch.setattr(uvicorn, "run", one_request)
     monkeypatch.setattr(cli, "_retriever", lambda a: None)
     before = list(access.filters)
+    access.filters[:] = []  # an earlier `serve` in this process leaves its filter behind
     try:
         assert cli.main(["serve", *flags]) == 0
         out = capsys.readouterr().out

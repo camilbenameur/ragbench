@@ -82,7 +82,8 @@ class AwsConfig:
         )
 
 
-def client(cfg: AwsConfig, service: str):
+def client(cfg: AwsConfig, service: str, **overrides):
+    """A boto3 client for the emulator; `overrides` replaces the default botocore settings."""
     import boto3
     from botocore.config import Config
 
@@ -94,11 +95,14 @@ def client(cfg: AwsConfig, service: str):
         aws_access_key_id="test",
         aws_secret_access_key="test",
         config=Config(
-            retries={"max_attempts": 3, "mode": "standard"},
-            connect_timeout=5,
-            read_timeout=30,
-            s3={"addressing_style": "path"},
-            proxies={},  # the endpoint is loopback: HTTP_PROXY must not receive these requests
+            **{
+                "retries": {"max_attempts": 3, "mode": "standard"},
+                "connect_timeout": 5,
+                "read_timeout": 30,
+                "s3": {"addressing_style": "path"},
+                "proxies": {},  # loopback endpoint: HTTP_PROXY must not receive these requests
+                **overrides,
+            }
         ),
     )
 
@@ -422,12 +426,19 @@ class DynamoRequestLog:
     """Mirror of the structured log: one DynamoDB item per request, expiring by TTL.
 
     A failure to write is reported once on stderr and counted; it never fails the request.
+    The client gives up after one short attempt, because the request being logged waits for it.
     """
 
     def __init__(self, cfg: AwsConfig, ttl_days: int = 7, ddb=None):
         self.table_name = cfg.table
         self.ttl_s = ttl_days * 86400
-        self.ddb = ddb or client(cfg, "dynamodb")
+        self.ddb = ddb or client(
+            cfg,
+            "dynamodb",
+            retries={"total_max_attempts": 1, "mode": "standard"},
+            connect_timeout=1,
+            read_timeout=2,
+        )
         self.failures = 0
 
     def write(self, record: dict) -> None:

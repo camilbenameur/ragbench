@@ -1,4 +1,5 @@
 import json
+import threading
 import tomllib
 from pathlib import Path
 
@@ -212,3 +213,43 @@ def test_search_logs_the_fingerprint_and_the_text_only_on_request(indexed_conn, 
         assert line["question_len"] == 12 and len(line["question_sha256"]) == 12
         assert line.get("question") == ("durée légale" if log_text else None)
     assert "error" not in ok and failed["error"] == "NoEmbedder"
+
+
+def test_a_slow_log_mirror_does_not_hold_the_request_lock():
+    writing, release = threading.Event(), threading.Event()
+
+    class SlowMirror:
+        def write(self, _record):
+            writing.set()
+            release.wait(30)
+
+    class Conn:
+        def execute(self, *a):
+            return self
+
+        def fetchone(self):
+            return (1,)
+
+    class NoHits:
+        conn = Conn()
+
+        def search(self, q, mode, limit):
+            return []
+
+    client = TestClient(
+        create_app(NoHits(), StubLLM(), sink=StructuredLog(None, mirrors=[SlowMirror()]))
+    )
+    search = threading.Thread(target=client.get, args=("/search?q=heures",))
+    health: list[int] = []
+    probe = threading.Thread(target=lambda: health.append(client.get("/healthz").status_code))
+    search.start()
+    try:
+        assert writing.wait(5)
+        probe.start()
+        probe.join(5)
+        assert health == [200]  # answered while the mirror was still writing
+    finally:
+        release.set()
+        search.join()
+        if probe.ident:
+            probe.join()
