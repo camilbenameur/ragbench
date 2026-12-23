@@ -238,6 +238,18 @@ def cmd_eval(args) -> int:
     return 0
 
 
+def _uncountable_limits(extra: dict) -> list[str]:
+    """Output limits in `--extra-body` from which the spending cap cannot bound a call."""
+    keys = ("max_tokens", "max_completion_tokens", "n")
+    bad = [
+        k for k in keys if extra.get(k) is not None and not (type(extra[k]) is int and extra[k] > 0)
+    ]
+    # A null max_tokens lifts the limit, unless max_completion_tokens sets one.
+    if extra.get("max_tokens", 0) is None and extra.get("max_completion_tokens") is None:
+        bad.append("max_tokens")
+    return bad
+
+
 def _make_llm(args):
     """`--provider stub` (default, offline) or `--provider openai-compat` (any OpenAI-compatible
     chat-completions endpoint). Prices default to 0 (local models); a priced run needs a cap."""
@@ -263,6 +275,11 @@ def _make_llm(args):
         raise SystemExit(f"--extra-body is not valid JSON: {e}") from e
     if not isinstance(extra, dict):
         raise SystemExit("--extra-body must be a JSON object")
+    if args.max_usd is not None and (bad := _uncountable_limits(extra)):
+        raise SystemExit(
+            f"--max-usd cannot bound a call: give {', '.join(bad)} in --extra-body as a "
+            "positive whole number, or leave it out"
+        )
     key = None
     if args.key_from_secrets_manager:
         from . import aws
