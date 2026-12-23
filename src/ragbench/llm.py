@@ -19,6 +19,7 @@ import os
 import re
 from dataclasses import dataclass
 from typing import Protocol
+from urllib.parse import urlsplit, urlunsplit
 
 GUARD_CHARS_PER_TOKEN = 3
 
@@ -26,6 +27,12 @@ GUARD_CHARS_PER_TOKEN = 3
 def estimate_tokens(text: str, chars_per_token: float = 4) -> int:
     """Rough token count (characters / 4, rounded up). Used for budgets and the stub only."""
     return math.ceil(len(text) / chars_per_token)
+
+
+def public_url(url: str) -> str:
+    """`url` without user info, query or fragment, where credentials travel: safe to print."""
+    u = urlsplit(url)
+    return urlunsplit((u.scheme, u.netloc.rpartition("@")[2], u.path, "", ""))
 
 
 @dataclass
@@ -188,6 +195,7 @@ class OpenAICompatLLM:
             client = httpx.Client(timeout=timeout)
         self.client = client
         self.url = base_url.rstrip("/") + "/chat/completions"
+        self.public_url = public_url(base_url).rstrip("/") + "/chat/completions"
         self.model = model
         self.extra_body = dict(extra_body or {})
         self.api_key = api_key or os.environ.get(api_key_env) or None
@@ -216,14 +224,14 @@ class OpenAICompatLLM:
         try:
             r = self.client.post(self.url, json=body, headers=headers)
         except httpx.ReadTimeout as e:
-            raise UnmeteredCall(f"no reply from {self.url} within the timeout") from e
+            raise UnmeteredCall(f"no reply from {self.public_url} within the timeout") from e
         if r.status_code >= 400:
-            raise RuntimeError(f"{self.url} answered HTTP {r.status_code}: {r.text[:300]}")
+            raise RuntimeError(f"{self.public_url} answered HTTP {r.status_code}: {r.text[:300]}")
         try:
             data = r.json()
             message = data["choices"][0]["message"]
         except (ValueError, KeyError, IndexError, TypeError) as e:
-            raise UnmeteredCall(f"unexpected response shape from {self.url}") from e
+            raise UnmeteredCall(f"unexpected response shape from {self.public_url}") from e
         # `reasoning_content` (gpt-oss, other reasoning models) is never the answer.
         text = message.get("content") or ""
         usage = data.get("usage") or {}

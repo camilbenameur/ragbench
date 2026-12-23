@@ -236,3 +236,17 @@ def test_the_cap_counts_the_output_limit_set_in_extra_body(key):
 def test_the_guard_refuses_a_cap_or_a_price_that_cannot_cap(cap, price):
     with pytest.raises(ValueError):
         CostGuard(cap, Pricing(price, 1.0))
+
+
+def test_error_messages_do_not_carry_the_password_of_the_url():
+    import httpx
+
+    from ragbench.llm import OpenAICompatLLM
+
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(401, text="no")))
+    llm = OpenAICompatLLM("https://bench:S3cretPass@proxy.example/v1", "m", client=client)
+    with pytest.raises(
+        RuntimeError, match="proxy.example/v1/chat/completions answered HTTP 401"
+    ) as e:
+        llm.complete("s", "u", 5)
+    assert "S3cretPass" not in str(e.value)

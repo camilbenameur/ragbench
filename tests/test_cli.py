@@ -109,3 +109,16 @@ def test_generation_settings_record_the_server_and_never_a_key(monkeypatch):
 def test_a_cap_or_an_opt_in_without_a_price_is_refused(over, provider):
     with pytest.raises(SystemExit, match="need --price-in or --price-out"):
         cli._make_llm(args(**over))
+
+
+def test_generation_settings_drop_credentials_from_the_url_and_the_extra_body():
+    a = args(
+        base_url="https://bench:S3cretPass@proxy.example:8443/v1?token=S3cretToken",
+        extra_body='{"max_tokens": 900, "api_key": "S3cretKey", "h": {"Authorization": "S3cret"}}',
+        passages=5,
+        min_evidence=0.87,
+    )
+    s = cli.generation_settings(a)
+    assert s["base_url"] == "https://proxy.example:8443/v1"
+    assert s["extra_body"]["max_tokens"] == 900
+    assert "S3cret" not in str(s)

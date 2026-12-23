@@ -282,13 +282,29 @@ def _make_llm(args):
     return GuardedLLM(inner, CostGuard(cap, pricing)), pricing
 
 
+SECRET_BODY_KEYS = {"api_key", "authorization"}  # exact names: `max_tokens` is not a secret
+
+
+def _redact(value):
+    if isinstance(value, dict):
+        return {
+            k: "[redacted]" if k.lower() in SECRET_BODY_KEYS else _redact(v)
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact(v) for v in value]
+    return value
+
+
 def generation_settings(args) -> dict:
     """How the answers were produced, to be stored with them. Never includes a key."""
+    from .llm import public_url
+
     return {
         "provider": args.provider,
-        "base_url": args.base_url if args.provider != "stub" else None,
+        "base_url": public_url(args.base_url) if args.provider != "stub" else None,
         "model": args.model if args.provider != "stub" else None,
-        "extra_body": json.loads(args.extra_body) if args.extra_body else None,
+        "extra_body": _redact(json.loads(args.extra_body)) if args.extra_body else None,
         "passages": args.passages,
         "min_evidence": args.min_evidence,
         "price_in": args.price_in,

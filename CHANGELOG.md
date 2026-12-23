@@ -15,6 +15,8 @@ All notable changes to this project are documented here. The format follows
   out, uses the output limit set by `--extra-body`, and refuses a nan cap or a negative or non-finite price.
 - `pull-snapshot` and the embedding worker only accept a `snapshots/<hash>` prefix and the file names a
   snapshot holds, so a manifest cannot write outside the destination directory.
+- Credentials in `--base-url` (user info, query) and `api_key` or `authorization` in `--extra-body` are no
+  longer written to records, reports or error messages.
 
 ## [0.1.0]
 
