@@ -91,10 +91,13 @@ COLUMNS = [
 def build_index(conn: psycopg.Connection, passages: list[dict], embeddings: np.ndarray) -> None:
     if len(passages) != len(embeddings):
         raise ValueError(f"{len(passages)} passages but {len(embeddings)} embeddings")
-    conn.execute(SCHEMA)
     cols = ", ".join([*COLUMNS, "embedding"])
-    with conn.cursor() as cur, cur.copy(f"COPY passages ({cols}) FROM STDIN") as cp:
-        for p, v in zip(passages, embeddings, strict=True):
-            cp.write_row([*(p[c] for c in COLUMNS), v])
-    conn.execute(INDEXES)
-    conn.execute("ANALYZE passages")
+    # one transaction: a failed rebuild keeps the previous table, and readers wait instead of
+    # seeing an empty one
+    with conn.transaction():
+        conn.execute(SCHEMA)
+        with conn.cursor() as cur, cur.copy(f"COPY passages ({cols}) FROM STDIN") as cp:
+            for p, v in zip(passages, embeddings, strict=True):
+                cp.write_row([*(p[c] for c in COLUMNS), v])
+        conn.execute(INDEXES)
+        conn.execute("ANALYZE passages")
