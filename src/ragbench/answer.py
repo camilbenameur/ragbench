@@ -91,8 +91,17 @@ def build_prompt_from_passages(question: str, passages: list[dict]) -> tuple[str
     return SYSTEM_PROMPT, user
 
 
+# Hyphen, non-breaking hyphen, figure dash, en dash and minus sign: models write any of them in
+# article numbers and copied words.
+_DASHES = str.maketrans(dict.fromkeys("\u2010\u2011\u2012\u2013\u2212", "-"))
+
+
+def _plain_dashes(s: str) -> str:
+    return s.translate(_DASHES)
+
+
 def _norm(s: str) -> str:
-    s = unicodedata.normalize("NFKC", s).casefold()
+    s = _plain_dashes(unicodedata.normalize("NFKC", s)).casefold()
     s = s.replace("’", "'").replace("‘", "'").replace(" ", " ")
     return " ".join(s.split())
 
@@ -159,9 +168,9 @@ def verify_citations(parsed: Parsed, passages: list[dict]) -> list[str]:
     retrieved_nums = {
         _num_key(*m.groups())
         for p in passages
-        for m in _NUM_RE.finditer(f"{p.get('display_num') or ''} {p['text']}")
+        for m in _NUM_RE.finditer(_plain_dashes(f"{p.get('display_num') or ''} {p['text']}"))
     }
-    for m in _NUM_RE.finditer(parsed.answer or ""):
+    for m in _NUM_RE.finditer(_plain_dashes(parsed.answer or "")):
         if _num_key(*m.groups()) not in retrieved_nums:
             problems.append(f"answer text mentions article {m.group(0)}, which was not retrieved")
     return problems

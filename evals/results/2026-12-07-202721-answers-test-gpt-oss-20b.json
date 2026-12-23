@@ -14,20 +14,20 @@
   "n_answerable": 45,
   "n_unanswerable": 15,
   "status_counts": {
-    "answered": 28,
+    "answered": 29,
     "refused_no_evidence": 13,
     "refused_by_model": 10,
-    "citation_check_failed": 9,
+    "citation_check_failed": 8,
     "malformed_output": 0
   },
   "answerable": {
     "answered": {
-      "k": 28,
+      "k": 29,
       "n": 45,
-      "rate": 0.6222222222222222,
+      "rate": 0.6444444444444445,
       "wilson95": [
-        0.4762967000646754,
-        0.7489211470165014
+        0.49835546011952203,
+        0.7678110864309596
       ]
     },
     "false_refusal": {
@@ -40,21 +40,21 @@
       ]
     },
     "answered_and_cites_expected": {
-      "k": 24,
+      "k": 25,
       "n": 45,
-      "rate": 0.5333333333333333,
+      "rate": 0.5555555555555556,
       "wilson95": [
-        0.3907720886241046,
-        0.6706509605798527
+        0.4117588341636533,
+        0.6906129145096089
       ]
     },
     "citation_check_failed": {
-      "k": 9,
+      "k": 8,
       "n": 45,
-      "rate": 0.2,
+      "rate": 0.17777777777777778,
       "wilson95": [
-        0.10896004402509006,
-        0.3382325131392944
+        0.0929427892585383,
+        0.3133010684365414
       ]
     }
   },
@@ -82,11 +82,9 @@
     {
       "id": "test-code-L-01",
       "answerable": true,
-      "status": "citation_check_failed",
-      "problems": [
-        "quote for LEGIARTI000006904606 does not appear in its passage text"
-      ],
-      "cites_expected": false
+      "status": "answered",
+      "problems": [],
+      "cites_expected": true
     },
     {
       "id": "test-code-L-02",
@@ -518,5 +516,6 @@
       "problems": [],
       "cites_expected": false
     }
-  ]
+  ],
+  "rescored": "Re-scored on 2026-12-23 from the same recorded answers, after the citation checker was fixed to read article numbers and quotes written with Unicode dashes: test-code-L-01 moved from withheld to answered."
 }
