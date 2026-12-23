@@ -208,4 +208,6 @@ class OpenAICompatLLM:
             used = Usage(int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0)))
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as e:
             raise LLMError(f"unexpected response shape from {self.url}") from e
+        if not isinstance(text, str):
+            raise LLMError(f"unexpected response shape from {self.url}: content is not text")
         return LLMResult(text, used, self.model)

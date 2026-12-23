@@ -116,8 +116,9 @@ def _too_slow(request):
         _too_slow,
         lambda request: httpx.Response(503, text="secret-body: loading the model"),
         lambda request: httpx.Response(200, text="<html>secret-body</html>"),
+        lambda request: httpx.Response(200, json={"choices": [{"message": {"content": [1]}}]}),
     ],
-    ids=["unreachable", "timeout", "http-503", "html-200"],
+    ids=["unreachable", "timeout", "http-503", "html-200", "content-not-text"],
 )
 def test_ask_answers_502_when_the_model_server_fails(indexed_conn, server, caplog):
     model = OpenAICompatLLM(
