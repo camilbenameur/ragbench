@@ -76,3 +76,13 @@ def test_without_the_embedded_postgres_the_error_asks_for_database_url(tmp_path,
     monkeypatch.setitem(sys.modules, "pgserver", None)  # makes `import pgserver` fail
     with pytest.raises(RuntimeError, match="DATABASE_URL"):
         db.embedded_url(tmp_path)
+
+
+def test_the_embedded_postgres_stops_when_the_process_exits(tmp_path):
+    pgserver = pytest.importorskip("pgserver")
+    code = "import sys; from ragbench import db; db.embedded_url(sys.argv[1])"
+    subprocess.run([sys.executable, "-c", code, str(tmp_path)], check=True)
+    left_running = (tmp_path / "pgdata" / "postmaster.pid").exists()
+    if left_running:
+        pgserver.get_server(tmp_path / "pgdata").cleanup()
+    assert not left_running
