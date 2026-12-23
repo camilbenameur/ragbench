@@ -169,7 +169,9 @@ def render_table(rows: list[list[str]]) -> list[str]:
 
 def _render_grid(rows: list[list[str]], width: int) -> list[str]:
     """A matrix of marks: each data row carries the headers of the columns it marks."""
-    first_data = next(i for i, r in enumerate(rows) if any(_is_mark(c) for c in r[1:]))
+    # column 0 names the row, unless it holds marks itself (the Qualiopi criteria, L. 6313-1)
+    first = 0 if any(_is_mark(r[0]) for r in rows) else 1
+    first_data = next(i for i, r in enumerate(rows) if any(_is_mark(c) for c in r[first:]))
     header_rows = [r for r in rows[:first_data] if not _is_group_row(r, width)]
     used: set[str] = set()  # header cells that some line repeats
     lines = []
@@ -180,21 +182,23 @@ def _render_grid(rows: list[list[str]], width: int) -> list[str]:
                 lines.append(group)
             group, group_used = r[0], False  # full-width heading: applies to the rows that follow
             continue
-        if any(r is h for h in header_rows):
+        if r in header_rows:  # the header, or the same row repeated further down
             continue
         descriptors = []
-        for j in range(1, width):
+        for j in range(first, width):
             if not _is_mark(r[j]):
                 continue
             parts = []
             for h in header_rows:
                 if h[j]:
                     # "Position | 3.1" -> "Position 3.1"; the row label sits in column 0
-                    parts.append(f"{h[0]} {h[j]}".strip() if h[0] else h[j])
-                    used.update((h[0], h[j]))
+                    prefix = h[0] if first else ""
+                    parts.append(f"{prefix} {h[j]}".strip())
+                    used.update((prefix, h[j]))
             descriptors.append(", ".join(dict.fromkeys(parts)))
-        texts = dict.fromkeys(c for c in r[1:] if c and c != r[0] and not _is_mark(c))
-        label = f"{group} / {r[0]}" if group and r[0] else (r[0] or group)
+        name = r[0] if first else ""
+        texts = dict.fromkeys(c for c in r[first:] if c and c != name and not _is_mark(c))
+        label = f"{group} / {name}" if group and name else (name or group)
         line = "; ".join([*(d for d in descriptors if d), *texts])
         lines.append(f"{label} : {line}" if label and line else label or line)
         group_used = True

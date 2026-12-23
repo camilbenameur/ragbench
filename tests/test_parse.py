@@ -174,6 +174,26 @@ def test_an_empty_column_does_not_turn_the_first_item_into_a_header():
     assert render_table(rows) == ["Ameublement.", "Appareils orthopédiques.", "Bonneterie fine."]
 
 
+def test_a_grid_whose_first_column_holds_marks_has_no_row_label():
+    # reduced from the quality criteria annex: four kinds of action, then the indicator
+    header = ["L. 6313-1-1°", "L. 6313-1-2°", "Indicateur"]
+    rows = [
+        header,
+        ["x", "", "1) Le prestataire informe."],
+        ["", "x", "2) Le prestataire évalue."],
+        header,  # repeated under the next criterion
+        ["x", "x", "3) Le prestataire adapte."],
+        ["", "x", "4) Le prestataire mesure."],
+    ]
+    assert render_table(rows) == [
+        "L. 6313-1-1° | L. 6313-1-2° | Indicateur",
+        "L. 6313-1-1°; 1) Le prestataire informe.",
+        "L. 6313-1-2°; 2) Le prestataire évalue.",
+        "L. 6313-1-1°; L. 6313-1-2°; 3) Le prestataire adapte.",
+        "L. 6313-1-2°; 4) Le prestataire mesure.",
+    ]
+
+
 CORPUS = Path(__file__).parent.parent / "data" / "raw"
 
 
