@@ -1,6 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.conninfo import make_conninfo
 
+from ragbench import db
 from ragbench.answer import AskConfig
 from ragbench.api import create_app
 from ragbench.embed import HashEmbedder
@@ -98,3 +100,33 @@ def test_ask_answers_429_when_the_spending_cap_is_reached(indexed_conn):
     )
     r = TestClient(app).post("/ask", json={"question": "durée légale du travail"})
     assert r.status_code == 429 and "cap" in r.json()["detail"]
+
+
+def test_a_cut_database_connection_answers_503_then_is_reopened(indexed_conn, tmp_path):
+    url = make_conninfo(indexed_conn.info.dsn, password=indexed_conn.info.password)
+
+    def connect():
+        return db.connect(tmp_path, url=url)
+
+    r = Retriever(connect(), HashEmbedder())
+    app = create_app(r, StubLLM(), AskConfig(min_evidence=-1.0), connect=connect)
+    c = TestClient(app, raise_server_exceptions=False)
+
+    def cut():
+        pid = r.conn.info.backend_pid
+        # wait up to 5 s for the backend to be gone
+        indexed_conn.execute("SELECT pg_terminate_backend(%s, 5000)", (pid,))
+
+    requests = [
+        lambda: c.get("/search", params={"q": "durée légale du travail"}),
+        lambda: c.post("/ask", json={"question": "durée légale du travail"}),
+        lambda: c.get("/healthz"),
+    ]
+    try:
+        for send in requests:
+            cut()
+            failed = send()
+            assert failed.status_code == 503 and "database unavailable" in failed.json()["detail"]
+            assert send().status_code == 200
+    finally:
+        r.conn.close()
