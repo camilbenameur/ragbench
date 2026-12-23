@@ -1,6 +1,11 @@
+import json
+import tomllib
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
+import ragbench
 from ragbench.answer import AskConfig
 from ragbench.api import create_app
 from ragbench.embed import HashEmbedder
@@ -98,3 +103,10 @@ def test_ask_answers_429_when_the_spending_cap_is_reached(indexed_conn):
     )
     r = TestClient(app).post("/ask", json={"question": "durée légale du travail"})
     assert r.status_code == 429 and "cap" in r.json()["detail"]
+
+
+def test_the_package_and_the_api_report_the_released_version():
+    pyproject = Path(__file__).parent.parent / "pyproject.toml"
+    released = tomllib.loads(pyproject.read_text())["project"]["version"]
+    assert ragbench.__version__ == released
+    assert create_app(None, StubLLM()).version == released

@@ -12,6 +12,7 @@ import threading
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from . import __version__
 from .answer import AskConfig, ask, hit_to_passage
 from .llm import LLM, BudgetExceeded
 from .obslog import StructuredLog
@@ -32,7 +33,7 @@ def create_app(
 ) -> FastAPI:
     cfg = cfg or AskConfig()
     lock = threading.Lock()
-    app = FastAPI(title="ragbench", version="0.0.1")
+    app = FastAPI(title="ragbench", version=__version__)
 
     @app.get("/healthz")
     def healthz():
