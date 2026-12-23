@@ -47,6 +47,26 @@ def test_verify_tarball_rejects_tampering():
         F.verify_tarball(tgz + b"x", pin)
 
 
+def test_a_tampered_download_is_refused_and_not_cached(tmp_path, monkeypatch):
+    root = {"data": {"id": F.PINS[0].text_id}}
+    pin = pin_for(make_tgz(F.PINS[0].member, json.dumps(root).encode()))
+    # same root id, so only the archive hash can tell the two apart
+    tampered = make_tgz(F.PINS[0].member, json.dumps({**root, "added": 1}).encode())
+    monkeypatch.setattr(F, "_http_get", lambda url: tampered)
+    with pytest.raises(F.IntegrityError, match="sha512 mismatch"):
+        F.fetch_one(pin, tmp_path, registry_check=False)
+    assert not list((tmp_path / "cache").iterdir()) and not list((tmp_path / "raw").iterdir())
+
+
+def test_registry_disagreement_is_refused(monkeypatch):
+    published = {"dist": {"integrity": F.PINS[0].sha512}}
+    monkeypatch.setattr(F, "_http_get", lambda url: json.dumps(published).encode())
+    F.check_registry(F.PINS[0])
+    published["dist"]["integrity"] = "sha512-other"
+    with pytest.raises(F.IntegrityError, match="differs from the pin"):
+        F.check_registry(F.PINS[0])
+
+
 def test_extract_member_reads_only_named_file():
     tgz = make_tgz("package/data/x.json", b'{"a": 1}')
     assert F.extract_member(tgz, "package/data/x.json") == b'{"a": 1}'
@@ -104,3 +124,14 @@ def test_verify_corpus_detects_drift(tmp_path):
     )
     problems = F.verify_corpus(tmp_path, lock)
     assert len(problems) == 1 and "b:" in problems[0]
+
+
+def test_verify_corpus_reports_a_modified_file(tmp_path):
+    (tmp_path / "a.json").write_text("{}")
+    lock = tmp_path / "l.json"
+    entry = {"key": "a", "json_file": "a.json", "json_sha256": F.sha256_hex(b"{}")}
+    lock.write_text(json.dumps({"sources": [entry]}))
+    assert F.verify_corpus(tmp_path, lock) == []
+    (tmp_path / "a.json").write_text("{} ")
+    (problem,) = F.verify_corpus(tmp_path, lock)
+    assert problem.startswith("a:") and "does not match corpus.lock.json" in problem
