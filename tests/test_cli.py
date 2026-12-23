@@ -103,3 +103,9 @@ def test_generation_settings_record_the_server_and_never_a_key(monkeypatch):
     assert s["extra_body"] == {"chat_template_kwargs": {"reasoning_effort": "low"}}
     assert s["min_evidence"] == 0.87
     assert "sk-secret-value" not in str(s) and "key" not in " ".join(s)
+
+
+@pytest.mark.parametrize("over", [{"max_usd": 1.0}, {"max_usd": 0.0}, {"accept_paid_calls": True}])
+def test_a_cap_or_an_opt_in_without_a_price_is_refused(over, provider):
+    with pytest.raises(SystemExit, match="need --price-in or --price-out"):
+        cli._make_llm(args(**over))

@@ -249,11 +249,15 @@ def _make_llm(args):
     if missing:
         raise SystemExit(f"--provider openai-compat needs {' and '.join(missing)}")
     pricing = Pricing(args.price_in, args.price_out)
-    if (pricing.input_per_mtok or pricing.output_per_mtok) and (
-        args.max_usd is None or not args.accept_paid_calls
-    ):
+    priced = bool(pricing.input_per_mtok or pricing.output_per_mtok)
+    if priced and (args.max_usd is None or not args.accept_paid_calls):
         raise SystemExit(
             "non-zero prices mean paid calls: pass --accept-paid-calls and a hard cap --max-usd"
+        )
+    if not priced and (args.max_usd is not None or args.accept_paid_calls):
+        raise SystemExit(
+            "--max-usd and --accept-paid-calls need --price-in or --price-out: "
+            "without a price the cap never applies"
         )
     try:
         extra = json.loads(args.extra_body) if args.extra_body else {}

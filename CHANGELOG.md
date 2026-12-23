@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format follows
 - The citation checker now reads article numbers typed with a Unicode hyphen or dash, a lowercase letter or
   extra spaces. Replaying the recorded gpt-oss-20b answers: 29 of 45 answered (was 28), 25 citing an expected
   article (was 24), 8 withheld (was 9).
+- `--max-usd` or `--accept-paid-calls` without `--price-in` or `--price-out` is refused: the cap would
+  never apply.
 
 ## [0.1.0]
 
