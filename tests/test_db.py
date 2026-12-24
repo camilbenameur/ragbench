@@ -93,6 +93,23 @@ def test_bm25_readers_see_the_previous_index_while_the_new_one_loads(built, fres
     reader.close()
 
 
+def test_the_mark_of_the_table_is_read_in_one_snapshot_while_a_rebuild_commits(
+    built, fresh_db, passages
+):
+    conn, emb = built
+    provenance = {"model": "m", "revision": "r", "passages_sha256": "s"}
+    db.build_index(conn, passages, emb, provenance)
+    reader = _connect(fresh_db)
+    with reader.transaction():
+        # a snapshot older than the swap, while names resolve to the new table: what a search
+        # gets when a rebuild commits between the start of its statement and the name lookup
+        reader.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        reader.execute("SELECT 1")
+        db.build_index(conn, passages, emb, provenance)
+        assert db.passages_notes(reader) == {**provenance, "bm25": True}
+    reader.close()
+
+
 @pytest.mark.parametrize("held", ["passages", "bm25_terms"])
 @pytest.mark.parametrize("prepare_threshold", [None, 0], ids=["parsed", "prepared"])
 def test_a_bm25_search_locks_the_tables_in_the_order_the_rebuild_drops_them(

@@ -189,14 +189,22 @@ def passages_notes(conn: psycopg.Connection) -> dict | None:
     """What is recorded about the current `passages` table, in its comment: the provenance of the
     embeddings, and `bm25` when the BM25 tables were built from it. The comment goes when the
     table is dropped, even by a version that does not know the BM25 tables. `None` without a
-    table; `{}` for a table with no comment, or with one that this package did not write."""
-    table, comment = conn.execute(
-        "SELECT to_regclass('passages'), obj_description(to_regclass('passages'), 'pg_class')"
+    table; `{}` for a table with no comment, or with one that this package did not write.
+
+    The table and its comment are read from the catalogs in the snapshot of one statement:
+    `to_regclass` can already see the table of a rebuild that just committed, whose comment the
+    statement cannot see yet, and the index would look stale."""
+    row = conn.execute(
+        "SELECT d.description FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "LEFT JOIN pg_description d ON d.objoid = c.oid "
+        "AND d.classoid = 'pg_class'::regclass AND d.objsubid = 0 "
+        "WHERE c.relname = 'passages' AND n.nspname = ANY(current_schemas(true)) "
+        "ORDER BY array_position(current_schemas(true), n.nspname) LIMIT 1"
     ).fetchone()
-    if table is None:
+    if row is None:
         return None
     try:
-        notes = json.loads(comment or "{}")
+        notes = json.loads(row[0] or "{}")
     except json.JSONDecodeError:
         return {}
     return notes if isinstance(notes, dict) else {}
