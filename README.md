@@ -32,10 +32,10 @@ What the paired 95% intervals show, without correction for multiple comparisons:
 
 - The nine other modes beat `lexical` on these three metrics. `lexical` is plain `ts_rank` over all query words OR-ed, with no BM25 or length normalisation, so this is a statement about that baseline. It mostly misses paraphrases: it puts an expected article in the top 5 for 8 of the 19 paraphrased questions, against 14 for `vector`.
 - `vector`, `hybrid` and `hybrid-bm25` cannot be told apart on any metric. `hybrid-bm25` has the highest recall@5, but `hybrid` stays the default: 45 questions do not separate the two, and a default picked on the test set would need a new test set to be measured.
-- `bm25` alone is behind `hybrid` and `hybrid-bm25` on MRR@10.
-- The reranker improves `lexical` on every metric and `bm25` on recall@1 and MRR@10. After `vector`, `hybrid` or `hybrid-bm25` it makes no measurable difference, and it is slow on a CPU: the median question took more than 12 s with it and less than 1 s without, on a busy machine.
+- `bm25` alone is behind `hybrid` and `hybrid-bm25` on MRR@10, and behind `hybrid-bm25` on recall@5.
+- The reranker improves `lexical` on every metric and `bm25` on recall@1 and MRR@10. After `vector`, `hybrid` or `hybrid-bm25` it makes no measurable difference, and on a CPU it makes a question take at least ten times longer.
 
-No constant (RRF's `k`, candidate count, BM25's k1 and b, rerank depth) was tuned. No latency is given here: the machine was shared and busy, so the latency columns of the report cannot compare modes. Full report: [evals/results/2026-12-24-184129-test.md](evals/results/2026-12-24-184129-test.md). The [first measurement](evals/results/2026-12-07-184014-test.md) (2026-12-07; three modes, older parser and lexical query) gave close figures: for none of the three does a paired interval exclude 0 between the two dates.
+No constant (RRF's `k`, candidate count, BM25's k1 and b, rerank depth) was tuned. The machine was shared and busy: the latency columns of the report show the order of magnitude of the cost of the reranker, and cannot compare the other modes. Full report: [evals/results/2026-12-24-184129-test.md](evals/results/2026-12-24-184129-test.md). The [first measurement](evals/results/2026-12-07-184014-test.md) (2026-12-07; three modes, older parser and lexical query) gave close figures: for none of the three does a paired interval exclude 0 between the two dates.
 
 Answers from gpt-oss-20b (open weights), served through an OpenAI-compatible endpoint, recorded on 2026-12-07 on hybrid retrieval as it was then (older lexical query and corpus) and not generated again since. The evidence gate is set at 0.87 and looks at the closest passage that vector search finds, whatever the retrieval mode: when its cosine similarity to the question is below the threshold, the question is refused without calling the model. That passage is not necessarily one of those shown to the model.
 
@@ -109,7 +109,7 @@ The test set (`evals/questions.jsonl`) has 45 questions written from articles dr
 
 ## Development comparison
 
-The same ten modes were run on the development set (36 answerable questions) at the same commit. It is not a published result, so no score from it is quoted here; the report, stamped "NOT PUBLISHABLE", is [evals/results/2026-12-24-193000-dev.md](evals/results/2026-12-24-193000-dev.md). It points the same way on two things: `hybrid-bm25` could not be told apart from `hybrid` on any metric, and the reranker improved `lexical` on recall@5 and MRR@10 but made no measurable difference on either after the four other first stages.
+The same ten modes were run on the development set (36 answerable questions) at the same commit. It is not a published result, so no score from it is quoted here; the report, stamped "NOT PUBLISHABLE", is [evals/results/2026-12-24-193000-dev.md](evals/results/2026-12-24-193000-dev.md). As on the test set, `hybrid-bm25` could not be told apart from `hybrid` on any metric, and the reranker improved `lexical` on recall@5 and MRR@10. Unlike on the test set, `vector` could not be told apart from `lexical`, and the reranker did not measurably improve `bm25`.
 
 ## Infrastructure
 
@@ -129,9 +129,9 @@ AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration
 - The citation checker verifies provenance (ids and quotes come from the retrieved passages), not that a quote supports the claim.
 - The test questions were drafted by an LLM from the target article, not written by users or lawyers; the review steps are described in [evals/README.md](evals/README.md) but are not reproducible from this repository. Extra expected articles on 8 Syntec questions may have been found with the lexical search that is being scored.
 - Answers come from one open-weight model in one run; a larger or hosted model was not tried.
-- The retrieval modes were compared on 45 questions, with many pairs of modes and no correction for it. "Cannot be told apart" does not mean "equal".
+- The retrieval modes were compared on 45 questions, and the 180 paired intervals of the report (45 pairs of modes, 4 metrics) are not corrected for multiple comparisons. "Cannot be told apart" does not mean "equal".
 - On the embedded PostgreSQL 16.2, the HNSW index is built but the vector query does not use it, because it breaks ties by passage id: `EXPLAIN` shows a sequential scan, so vector search is exact there. On PostgreSQL 17.12 (CI and `docker-compose.yml` use version 17) the planner does use the index and sorts the ties afterwards, so the search is approximate there. The published retrieval figures were measured on 16.2.
-- The retrieval baselines are simple (see above), the published report's 12 paired intervals are reported without correction for multiple comparisons, and the corpus includes the Syntec agreement, which public retrieval benchmarks may also use: overlap with the embedding model's training data was not checked.
+- The retrieval baselines are simple (see above) and the corpus includes the Syntec agreement, which public retrieval benchmarks may also use: overlap with the embedding model's training data was not checked.
 - Terraform has never been applied to real AWS, and the emulator does not enforce IAM. This is not legal advice.
 
 ## License

@@ -17,7 +17,7 @@ Format: one JSON object per line with `id`, `question`, `expected_ids` (article 
 
 ## The retrieval runs of 2026-12-24
 
-Both were made at commit `769cbdf` on the same index (14,657 passages, embedded PostgreSQL 16.2), each by one run of `ragbench eval` with every option at its default, and neither was repeated. The modes and settings were fixed before the first result was seen:
+Both were made at commit `769cbdf` on the same index (14,657 passages, embedded PostgreSQL 16.2), each by one run of `ragbench eval` with every retrieval setting at its default (RRF k, candidate count, BM25 k1 and b, rerank depth), and neither was repeated. The modes and settings were fixed before the first result was seen:
 
 ```bash
 MODES=lexical,vector,hybrid,bm25,hybrid-bm25,lexical-rerank,vector-rerank,hybrid-rerank,bm25-rerank,hybrid-bm25-rerank
@@ -28,7 +28,7 @@ ragbench eval --questions evals/dev.jsonl --split dev --tag dev --threads 2 --mo
 - `results/2026-12-24-184129-test.*`: the test set, published in the main README.
 - `results/2026-12-24-193000-dev.*`: the 36 answerable dev questions. It is stamped "NOT PUBLISHABLE": it says which way to look, not how good a mode is, and the main README quotes no figure from it. `2026-12-24-193000-dev-questions.jsonl` is the copy of the questions it was scored on, so `dev.jsonl` can be corrected later without running the modes again. It replaces a run of 2026-12-23 made on an older corpus.
 
-**The latency columns cannot be compared**: the machine was shared, and they mostly measure its load.
+**The latency columns are only good for an order of magnitude** (the reranker against the rest): the machine was shared, and they mostly measure its load.
 
 ## The gpt-oss-20b answer run
 

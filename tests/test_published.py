@@ -198,7 +198,20 @@ def test_both_retrieval_reports_were_made_on_the_same_index_with_the_same_settin
         "rerank_depth",
     ):
         assert test[key] == dev[key], key
-    assert f"commit `{test['git_commit']}`" in README
+    # the conditions of the runs, as the README states them
+    n_pairs = len(test["paired_differences"])
+    for text in (
+        f"{test['n_questions']}-question test set ({test['n_answerable']} answerable questions",
+        f"measured on {test['created'][:10]} at commit `{test['git_commit']}`",
+        f"the embedded PostgreSQL {test['database']['postgresql']}",
+        f"the development set ({dev['n_answerable']} answerable questions)",
+        f"the {n_pairs} paired intervals of the report ({n_pairs // 4} pairs of modes, 4 metrics)",
+        *(
+            f"](evals/results/{p.stem}.md)"
+            for p in (RETRIEVAL_REPORT, FIRST_RETRIEVAL_REPORT, DEV_REPORT)
+        ),
+    ):
+        assert text in README, text
 
 
 def _gap(pairs, a, b, metric):
@@ -223,10 +236,11 @@ def test_the_claims_of_the_readme_on_the_test_set_hold_in_the_report():
         "for 8 of the 19 paraphrased questions, against 14 for `vector`",
         "`vector`, `hybrid` and `hybrid-bm25` cannot be told apart on any metric",
         "`hybrid-bm25` has the highest recall@5",
-        "`bm25` alone is behind `hybrid` and `hybrid-bm25` on MRR@10",
+        "is behind `hybrid` and `hybrid-bm25` on MRR@10, and behind `hybrid-bm25` on recall@5",
+        "`hybrid` stays the default",
         "improves `lexical` on every metric and `bm25` on recall@1 and MRR@10",
         "After `vector`, `hybrid` or `hybrid-bm25` it makes no measurable difference",
-        "took more than 12 s with it and less than 1 s without",
+        "on a CPU it makes a question take at least ten times longer",
         "for none of the three does a paired interval exclude 0",
     ):
         assert text in section, text
@@ -255,8 +269,11 @@ def test_the_claims_of_the_readme_on_the_test_set_hold_in_the_report():
     assert helped == ["recall@1", "mrr@10"]
     for first in ("vector", "hybrid", "hybrid-bm25"):
         assert not any(_apart(pairs, f"{first}-rerank", first, k) for k in ev.METRIC_NAMES)
+    assert _gap(pairs, "hybrid-bm25", "bm25", "recall@5")[0] > 0
     medians = {m: e["latency_ms_p50"] for m, e in summary.items()}
-    assert all((ms > 12000) if m.endswith("-rerank") else (ms < 1000) for m, ms in medians.items())
+    with_reranker = [ms for m, ms in medians.items() if m.endswith("-rerank")]
+    without = [ms for m, ms in medians.items() if not m.endswith("-rerank")]
+    assert min(with_reranker) > 10 * max(without)
 
 
 def test_the_three_modes_measured_twice_did_not_move_measurably(fast_bootstrap):
@@ -282,15 +299,15 @@ def test_the_claims_of_the_readme_on_the_dev_run_hold_in_the_dev_report():
         "not a published result",
         "`hybrid-bm25` could not be told apart from `hybrid` on any metric",
         "the reranker improved `lexical` on recall@5 and MRR@10",
-        "no measurable difference on either after the four other first stages",
+        "Unlike on the test set, `vector` could not be told apart from `lexical`",
+        "the reranker did not measurably improve `bm25`",
     ):
         assert text in section, text
     pairs = json.loads(DEV_REPORT.read_text())["paired_differences"]
     assert not any(_apart(pairs, "hybrid-bm25", "hybrid", k) for k in ev.METRIC_NAMES)
-    for k in ("recall@5", "mrr@10"):
-        assert _gap(pairs, "lexical-rerank", "lexical", k)[0] > 0
-        for first in ("vector", "hybrid", "bm25", "hybrid-bm25"):
-            assert not _apart(pairs, f"{first}-rerank", first, k), (first, k)
+    assert all(_gap(pairs, "lexical-rerank", "lexical", k)[0] > 0 for k in ("recall@5", "mrr@10"))
+    for a, b in (("vector", "lexical"), ("bm25-rerank", "bm25")):
+        assert not any(_apart(pairs, a, b, k) for k in ev.METRIC_NAMES), (a, b)
 
 
 def test_the_fast_bootstrap_of_these_tests_gives_the_intervals_of_the_harness():
@@ -302,6 +319,8 @@ def test_the_fast_bootstrap_of_these_tests_gives_the_intervals_of_the_harness():
 
 @pytest.mark.skipif(not PASSAGES.exists(), reason="needs `ragbench parse` (the corpus)")
 def test_every_expected_article_exists_in_the_corpus():
-    known = {json.loads(line)["article_id"] for line in PASSAGES.open()}
+    passages = [json.loads(line)["article_id"] for line in PASSAGES.open()]
+    assert f"on the {len(passages):,} passages the parser builds" in README
+    known = set(passages)
     for name in ("questions.jsonl", "dev.jsonl"):
         qm.load(EVALS / name, known)
