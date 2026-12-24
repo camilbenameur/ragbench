@@ -30,7 +30,7 @@ from .llm import LLM, Pricing, Usage
 from .obslog import RequestLog, StructuredLog, question_fingerprint
 from .retrieve import Hit, Retriever, mode_spec
 
-# Best cosine below which the system abstains. Uncalibrated: read off the 10 dev questions
+# Best cosine below which the system abstains. Uncalibrated: read off the first 10 dev questions
 # (answerable 0.886-0.908, unanswerable 0.820 and 0.853).
 DEFAULT_MIN_EVIDENCE = 0.87
 DEFAULT_PASSAGES = 5
