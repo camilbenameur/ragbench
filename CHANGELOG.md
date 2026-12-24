@@ -10,17 +10,17 @@ All notable changes to this project are documented here. The format follows
   They are for development only and no result is published from them.
 - A development run of all ten retrieval modes on those questions
   (`evals/results/2026-12-23-235931-dev.*`, not publishable). Every other mode did better than the
-  `ts_rank` baseline on recall@5; BM25, alone or fused, could not be told apart from `vector` or
-  `hybrid` on recall@5; the reranker improved only the `lexical` first stage, at a high CPU cost.
-  `hybrid` stays the default.
+  `ts_rank` baseline on recall@5 (six of the nine on the 28 newer answerable questions alone);
+  BM25, alone or fused, could not be told apart from `vector` or `hybrid` on recall@5; the reranker
+  improved only the `lexical` first stage, at a high CPU cost. `hybrid` stays the default.
 - Retrieval modes `bm25` (Okapi BM25 in SQL over the indexed lexemes, k1 = 1.2, b = 0.75) and
   `hybrid-bm25` (BM25 and vector, fused with RRF). `ragbench index` builds the BM25 tables
   (`--bm25-only` adds them to an existing index without embeddings), and the retrieval report
   records k1 and b. Nothing was tuned, and these modes have not been run on the test set.
 - A `-rerank` mode for each of the five first stages: the cross-encoder
   `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` (pinned revision, safetensors, float32, CPU)
-  reorders the best 30 passages (`--rerank-depth`) and the rest is dropped. Its weights are only
-  downloaded when such a mode is asked for. `--candidates` sets how many passages each first-stage
+  reorders the best 30 passages (`--rerank-depth`, at least 1) and the rest is dropped. Its weights
+  are only downloaded when such a mode is asked for. `--candidates` sets how many passages each first-stage
   ranker returns, and the retrieval report records the reranker, its revision and the depth. These
   modes have not been run on the test set.
 
