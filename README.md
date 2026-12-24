@@ -72,7 +72,7 @@ uv run ragbench search "durée légale du travail" --mode hybrid
 uv run pytest                            # no corpus or model needed; embedded Postgres, or TEST_DATABASE_URL
 ```
 
-The embedded Postgres in `data/pgdata` stops when the last command using it exits.
+The embedded Postgres in `data/pgdata` stops when the last command using it exits normally, Ctrl+C included. A command ended by SIGTERM (`kill`) leaves it running.
 
 Answers come from any OpenAI-compatible chat-completions server. Retrieval and generation are separate steps, so they can run on different machines (the example reads the 45 dev questions):
 

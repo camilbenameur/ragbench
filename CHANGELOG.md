@@ -36,7 +36,8 @@ the development run listed under "Added" was made on the passages of before thes
 ### Changed
 - Python 3.13 and later are refused (`pgserver` has no wheel for them) and `.python-version` pins
   3.12. `pgserver` is not installed on ARM Linux: set `DATABASE_URL` there.
-- The embedded Postgres stops when the last process using it exits.
+- The embedded Postgres stops when the last process using it exits normally (Ctrl+C included); a
+  process ended by SIGTERM leaves it running.
 - `--max-usd` or `--accept-paid-calls` without a price is refused, as is an output limit in
   `--extra-body` that the cap cannot count.
 - `eval` refuses an index built from other passages or another model. `embed --merge` refuses
