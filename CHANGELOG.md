@@ -51,7 +51,7 @@ the development run listed under "Added" was made on the passages of before thes
   so that many of them matched nothing. The committed reports of 2026-12-07 (retrieval and
   answers) were obtained with the old query, which `lexical` and `hybrid` no longer use.
 - The README said vector search goes through the HNSW index. On the embedded PostgreSQL 16.2 the
-  query scans the table, so the search there is exact.
+  query scans the table, so the search there is exact. PostgreSQL 17.12 does use the index.
 - The Code du travail is read from its HTML field, which keeps paragraphs, lists and tables, and
   table rows cut into a new passage keep their introducing sentence.
 - Articles whose repeal or amendment is scheduled for a later date are part of the corpus.

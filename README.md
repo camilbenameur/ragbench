@@ -127,7 +127,7 @@ AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration
 - The test questions were drafted by an LLM from the target article, not written by users or lawyers; the review steps are described in [evals/README.md](evals/README.md) but are not reproducible from this repository. Extra expected articles on 8 Syntec questions may have been found with the lexical search that is being scored.
 - Answers come from one open-weight model in one run; a larger or hosted model was not tried.
 - BM25, `hybrid-bm25` and the reranker have not been run on the test set.
-- On the embedded PostgreSQL 16.2, the HNSW index is built but the vector query does not use it, because it breaks ties by passage id: `EXPLAIN` shows a sequential scan, so vector search is exact there. Other server versions were not checked.
+- On the embedded PostgreSQL 16.2, the HNSW index is built but the vector query does not use it, because it breaks ties by passage id: `EXPLAIN` shows a sequential scan, so vector search is exact there. On PostgreSQL 17.12 (CI and `docker-compose.yml` use version 17) the planner does use the index and sorts the ties afterwards, so the search is approximate there.
 - The retrieval baselines are simple (see above), the published report's 12 paired intervals are reported without correction for multiple comparisons, and the corpus includes the Syntec agreement, which public retrieval benchmarks may also use: overlap with the embedding model's training data was not checked.
 - Terraform has never been applied to real AWS, and the emulator does not enforce IAM. This is not legal advice.
 

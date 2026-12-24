@@ -147,8 +147,9 @@ def vector(
 ) -> list[Hit]:
     """Nearest neighbours by cosine distance, ties by id (score = cosine similarity).
 
-    The `passage_id` tie-break keeps the planner off the HNSW index: the query scans the table
-    (seen with `EXPLAIN` on PostgreSQL 16.2), so the search is exact there.
+    Whether the HNSW index is used depends on the server (seen with `EXPLAIN`): on PostgreSQL 16.2
+    the `passage_id` tie-break keeps the planner off it and the search is exact; 17.12 uses it and
+    sorts the ties afterwards, so the search is approximate.
     """
     conn.execute(f"SET hnsw.ef_search = {int(max(ef_search, limit))}")
     sql = (
