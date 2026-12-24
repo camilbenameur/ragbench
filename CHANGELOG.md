@@ -6,32 +6,29 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 After upgrading, run `ragbench parse`, `embed` and `index` again: the passages have changed, and
-older shards and caches are refused. The retrieval figures of 0.1.0 were not measured again, and
-the development run listed under "Added" was made on the passages of before these changes.
+older shards and caches are refused. The retrieval figures were measured again on the new passages.
+The recorded answers were not generated again.
 
 ### Added
 - 35 dev questions (45 in all), balanced over five kinds and drafted by an LLM from the corpus.
   They are for development only and no result is published from them.
-- A development run of all ten retrieval modes on those questions
-  (`evals/results/2026-12-23-235931-dev.*`, not publishable). It is a dated snapshot, measured on
-  the old corpus (14,389 passages; the parser now builds 14,657) and not redone, so it does not
-  describe the current code. Then, every other mode did better than the `ts_rank` baseline on
-  recall@5 (six of the nine on the 28 newer answerable questions alone); BM25, alone or fused,
-  could not be told apart from `vector` or `hybrid` on recall@5; the reranker improved only the
-  `lexical` first stage, at a high CPU cost. `hybrid` stays the default.
+- Retrieval measured for all ten modes on the test set, once and with the default settings
+  (`evals/results/2026-12-24-184129-test.*`): these figures replace those of 0.1.0 in the README.
+  `lexical`, `vector` and `hybrid` did not move measurably. `hybrid-bm25` cannot be told apart
+  from `vector` or `hybrid`; the reranker helps the `lexical` and `bm25` first stages only, at a
+  high CPU cost. `hybrid` stays the default. The same run on the dev questions is not publishable
+  (`evals/results/2026-12-24-193000-dev.*`).
 - Retrieval modes `bm25` (Okapi BM25 in SQL over the indexed lexemes, k1 = 1.2, b = 0.75) and
   `hybrid-bm25` (BM25 and vector, fused with RRF). `ragbench index` builds the BM25 tables
   (`--bm25-only` adds them to an existing index without embeddings), and the retrieval report
   records k1 and b. A BM25 search of an index whose tables are missing or older than its passages
-  is refused (503 from the API). Nothing was tuned, and these modes have not been run on the test
-  set.
+  is refused (503 from the API). Nothing was tuned.
 - A `-rerank` mode for each of the five first stages: the cross-encoder
   `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` (pinned revision, safetensors, float32, CPU)
   reorders the best 30 passages (`--rerank-depth`, at least 1) and the rest is dropped. Its weights
   are only downloaded when such a mode is asked for. `--candidates` sets how many passages each
   first-stage ranker returns, and the retrieval report records the reranker, its revision and the
-  depth. `ragbench serve` loads no reranker and answers 503 to these modes. They have not been run
-  on the test set.
+  depth. `ragbench serve` loads no reranker and answers 503 to these modes.
 
 ### Changed
 - Python 3.13 and later are refused (`pgserver` has no wheel for them) and `.python-version` pins
