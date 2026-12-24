@@ -19,12 +19,13 @@ EVALS = ROOT / "evals"
 README = (ROOT / "README.md").read_text()
 RECORDED = EVALS / "recorded" / "test-gpt-oss-20b.jsonl"
 ANSWERS_REPORT = EVALS / "results" / "2026-12-24-024821-answers-test-gpt-oss-20b.json"
-RETRIEVAL_REPORT = EVALS / "results" / "2026-12-07-184014-test.json"
-DEV_REPORT = EVALS / "results" / "2026-12-23-235931-dev.json"
-# The dev report is a snapshot: the questions and the modes of that run, not the current ones.
-DEV_REPORT_QUESTIONS = EVALS / "results" / "2026-12-23-235931-dev-questions.jsonl"
+RETRIEVAL_REPORT = EVALS / "results" / "2026-12-24-184129-test.json"
+FIRST_RETRIEVAL_REPORT = EVALS / "results" / "2026-12-07-184014-test.json"
+DEV_REPORT = EVALS / "results" / "2026-12-24-193000-dev.json"
+# The questions the dev run was scored on: `dev.jsonl` may be corrected later.
+DEV_REPORT_QUESTIONS = EVALS / "results" / "2026-12-24-193000-dev-questions.jsonl"
 FIRST_STAGES = ("lexical", "vector", "hybrid", "bm25", "hybrid-bm25")
-DEV_REPORT_MODES = (*FIRST_STAGES, *(f"{m}-rerank" for m in FIRST_STAGES))
+REPORT_MODES = (*FIRST_STAGES, *(f"{m}-rerank" for m in FIRST_STAGES))
 PASSAGES = ROOT / "data" / "processed" / "passages.jsonl"
 # Kinds of the dev questions after the first ten; each note starts with its kind.
 DEV_KINDS = (
@@ -70,8 +71,10 @@ def test_the_committed_answers_report_is_what_the_replay_produces():
 
 def test_the_readme_retrieval_table_matches_the_committed_report():
     summary = json.loads(RETRIEVAL_REPORT.read_text())["summary"]
+    assert set(summary) == set(REPORT_MODES)
+    assert RETRIEVAL_REPORT.with_suffix(".md").name in README
     for mode, e in summary.items():
-        row = next(line for line in README.splitlines() if line.startswith(f"| {mode} |"))
+        (row,) = [line for line in README.splitlines() if line.startswith(f"| {mode} |")]
         for metric in ("recall@5", "recall@10", "mrr@10"):
             lo, hi = e[metric]["ci95"]
             assert f"{e[metric]['mean']:.2f} [{lo:.2f}, {hi:.2f}]" in row, (mode, metric)
@@ -145,16 +148,23 @@ def _rounded(x):
     return x
 
 
-def _expected_in_the_dev_report() -> dict:
-    return {q.id: q.expected_ids for q in qm.load(DEV_REPORT_QUESTIONS) if q.answerable}
+REPORTS = pytest.mark.parametrize(
+    "path, questions, split, n",
+    [
+        (RETRIEVAL_REPORT, EVALS / "questions.jsonl", "test", 45),
+        (DEV_REPORT, DEV_REPORT_QUESTIONS, "dev", 36),
+    ],
+    ids=["test", "dev"],
+)
 
 
-def test_the_rows_of_the_dev_report_score_as_recorded():
-    report = json.loads(DEV_REPORT.read_text())
-    assert report["publishable"] is False and report["split_filter"] == "dev"
-    assert set(report["per_question"]) == set(report["summary"]) == set(DEV_REPORT_MODES)
-    expected = _expected_in_the_dev_report()
-    assert len(expected) == 36
+@REPORTS
+def test_the_rows_of_a_retrieval_report_score_as_recorded(path, questions, split, n):
+    report = json.loads(path.read_text())
+    assert report["split_filter"] == split and report["publishable"] is (split == "test")
+    assert set(report["per_question"]) == set(report["summary"]) == set(REPORT_MODES)
+    expected = {q.id: q.expected_ids for q in qm.load(questions) if q.answerable}
+    assert len(expected) == n
     for mode, rows in report["per_question"].items():
         assert [r["id"] for r in rows] == list(expected), mode
         for r in rows:
@@ -162,12 +172,33 @@ def test_the_rows_of_the_dev_report_score_as_recorded():
             assert {m: r[m] for m in scores} == scores, (mode, r["id"])
 
 
-def test_the_means_intervals_and_text_of_the_dev_report_follow_from_its_rows(fast_bootstrap):
-    report = json.loads(DEV_REPORT.read_text())
+@REPORTS
+def test_the_means_intervals_and_text_of_a_retrieval_report_follow_from_its_rows(
+    path, questions, split, n, fast_bootstrap
+):
+    report = json.loads(path.read_text())
     summary, pairs = ev.summarise(report["per_question"])
     assert _rounded(summary) == _rounded(report["summary"])
     assert _rounded(pairs) == _rounded(report["paired_differences"])
-    assert ev.render_markdown(report) == DEV_REPORT.with_suffix(".md").read_text()
+    assert ev.render_markdown(report) == path.with_suffix(".md").read_text()
+
+
+def test_both_retrieval_reports_were_made_on_the_same_index_with_the_same_settings():
+    test, dev = (json.loads(p.read_text()) for p in (RETRIEVAL_REPORT, DEV_REPORT))
+    for key in (
+        "git_commit",
+        "index",
+        "corpus",
+        "database",
+        "rrf_k",
+        "candidates",
+        "bm25_k1",
+        "bm25_b",
+        "reranker_revision",
+        "rerank_depth",
+    ):
+        assert test[key] == dev[key], key
+    assert f"commit `{test['git_commit']}`" in README
 
 
 def _gap(pairs, a, b, metric):
@@ -180,53 +211,86 @@ def _gap(pairs, a, b, metric):
     raise KeyError((a, b, metric))
 
 
-def test_the_claims_of_the_readme_on_the_dev_run_hold_in_the_dev_report(fast_bootstrap):
+def _apart(pairs, a, b, metric):
+    lo, hi = _gap(pairs, a, b, metric)
+    return lo > 0 or hi < 0
+
+
+def test_the_claims_of_the_readme_on_the_test_set_hold_in_the_report():
+    section = README.split("## Results")[1].split("Answers from gpt-oss-20b")[0]
+    for text in (
+        "The nine other modes beat `lexical` on these three metrics",
+        "for 8 of the 19 paraphrased questions, against 14 for `vector`",
+        "`vector`, `hybrid` and `hybrid-bm25` cannot be told apart on any metric",
+        "`hybrid-bm25` has the highest recall@5",
+        "`bm25` alone is behind `hybrid` and `hybrid-bm25` on MRR@10",
+        "improves `lexical` on every metric and `bm25` on recall@1 and MRR@10",
+        "After `vector`, `hybrid` or `hybrid-bm25` it makes no measurable difference",
+        "took more than 12 s with it and less than 1 s without",
+        "for none of the three does a paired interval exclude 0",
+    ):
+        assert text in section, text
+    report = json.loads(RETRIEVAL_REPORT.read_text())
+    rows, summary, pairs = (report[k] for k in ("per_question", "summary", "paired_differences"))
+    shown = ("recall@5", "recall@10", "mrr@10")
+    others = [m for m in REPORT_MODES if m != "lexical"]
+    assert all(_gap(pairs, m, "lexical", k)[0] > 0 for m in others for k in shown)
+    paraphrased = {
+        q.id
+        for q in qm.load(EVALS / "questions.jsonl")
+        if q.answerable and "paraphrase" in q.notes.split(";")[0].split(".")[0]
+    }
+    assert len(paraphrased) == 19
+    found = {
+        m: sum(r["recall@5"] > 0 for r in rows[m] if r["id"] in paraphrased)
+        for m in ("lexical", "vector")
+    }
+    assert found == {"lexical": 8, "vector": 14}
+    for a, b in (("vector", "hybrid"), ("vector", "hybrid-bm25"), ("hybrid", "hybrid-bm25")):
+        assert not any(_apart(pairs, a, b, k) for k in ev.METRIC_NAMES), (a, b)
+    assert max(summary, key=lambda m: summary[m]["recall@5"]["mean"]) == "hybrid-bm25"
+    assert all(_gap(pairs, m, "bm25", "mrr@10")[0] > 0 for m in ("hybrid", "hybrid-bm25"))
+    assert all(_gap(pairs, "lexical-rerank", "lexical", k)[0] > 0 for k in ev.METRIC_NAMES)
+    helped = [k for k in ev.METRIC_NAMES if _gap(pairs, "bm25-rerank", "bm25", k)[0] > 0]
+    assert helped == ["recall@1", "mrr@10"]
+    for first in ("vector", "hybrid", "hybrid-bm25"):
+        assert not any(_apart(pairs, f"{first}-rerank", first, k) for k in ev.METRIC_NAMES)
+    medians = {m: e["latency_ms_p50"] for m, e in summary.items()}
+    assert all((ms > 12000) if m.endswith("-rerank") else (ms < 1000) for m, ms in medians.items())
+
+
+def test_the_three_modes_measured_twice_did_not_move_measurably(fast_bootstrap):
+    old, new = (
+        json.loads(p.read_text())["per_question"]
+        for p in (FIRST_RETRIEVAL_REPORT, RETRIEVAL_REPORT)
+    )
+    assert set(old) == {"lexical", "vector", "hybrid"}
+    for mode in old:
+        before = {r["id"]: r for r in old[mode]}
+        assert [r["id"] for r in new[mode]] == list(before)
+        for k in ev.METRIC_NAMES:
+            lo, hi = metrics.paired_bootstrap_ci(
+                [r[k] for r in new[mode]], [before[r["id"]][k] for r in new[mode]]
+            )
+            assert lo <= 0 <= hi, (mode, k)
+
+
+def test_the_claims_of_the_readme_on_the_dev_run_hold_in_the_dev_report():
     section = README.split("## Development comparison")[1].split("\n## ")[0]
     assert DEV_REPORT.with_suffix(".md").name in section
     for text in (
         "not a published result",
-        "All nine other modes did better than `lexical`",
-        "only six of the nine still do on recall@5 (not `vector`, `bm25` or `hybrid-bm25`)",
-        "`bm25` only on recall@1 and MRR@10",
-        "could not be told apart from `vector` or `hybrid` on recall@5",
-        "nor `hybrid-bm25` from `hybrid` on any metric",
-        "The reranker improved `lexical` on recall@5 and MRR@10",
-        "it made no measurable difference on either",
-        "nothing here argues for turning the reranker on",
+        "`hybrid-bm25` could not be told apart from `hybrid` on any metric",
+        "the reranker improved `lexical` on recall@5 and MRR@10",
+        "no measurable difference on either after the four other first stages",
     ):
         assert text in section, text
-    report = json.loads(DEV_REPORT.read_text())
-    pairs = report["paired_differences"]
-
-    def apart(a, b, metric):
-        lo, hi = _gap(pairs, a, b, metric)
-        return lo > 0 or hi < 0
-
-    # every other mode above the ts_rank baseline on recall@5; BM25 above it on all four
-    others = [m for m in DEV_REPORT_MODES if m != "lexical"]
-    assert all(_gap(pairs, m, "lexical", "recall@5")[0] > 0 for m in others)
-    assert all(_gap(pairs, "bm25", "lexical", m)[0] > 0 for m in ev.METRIC_NAMES)
-    # the same without the eight answerable questions written to debug the pipeline
-    later_ids = {q.id for q in qm.load(DEV_REPORT_QUESTIONS)[10:]}
-    later = {
-        m: [r for r in rows if r["id"] in later_ids] for m, rows in report["per_question"].items()
-    }
-    summary, later_pairs = ev.summarise(later)
-    assert summary["lexical"]["n"] == 28
-    behind = [m for m in others if not _gap(later_pairs, m, "lexical", "recall@5")[0] > 0]
-    assert behind == ["vector", "bm25", "hybrid-bm25"]
-    above = [m for m in ev.METRIC_NAMES if _gap(later_pairs, "bm25", "lexical", m)[0] > 0]
-    assert above == ["recall@1", "mrr@10"]
-    # BM25, alone or fused, cannot be told apart from the published modes on recall@5
-    for new in ("bm25", "hybrid-bm25"):
-        assert not any(apart(new, old, "recall@5") for old in ("vector", "hybrid")), new
-    assert not any(apart("hybrid-bm25", "hybrid", m) for m in ev.METRIC_NAMES)
-    # the reranker moves the baseline, and no other first stage on recall@5 or MRR@10
-    assert _gap(pairs, "lexical-rerank", "lexical", "recall@5")[0] > 0
-    assert _gap(pairs, "lexical-rerank", "lexical", "mrr@10")[0] > 0
-    for first in ("vector", "hybrid", "bm25", "hybrid-bm25"):
-        for m in ("recall@5", "mrr@10"):
-            assert not apart(f"{first}-rerank", first, m), (first, m)
+    pairs = json.loads(DEV_REPORT.read_text())["paired_differences"]
+    assert not any(_apart(pairs, "hybrid-bm25", "hybrid", k) for k in ev.METRIC_NAMES)
+    for k in ("recall@5", "mrr@10"):
+        assert _gap(pairs, "lexical-rerank", "lexical", k)[0] > 0
+        for first in ("vector", "hybrid", "bm25", "hybrid-bm25"):
+            assert not _apart(pairs, f"{first}-rerank", first, k), (first, k)
 
 
 def test_the_fast_bootstrap_of_these_tests_gives_the_intervals_of_the_harness():

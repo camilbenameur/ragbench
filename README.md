@@ -13,19 +13,31 @@
 
 ## Results
 
-The retrieval figures and the recorded answers below date from 2026-12-07. The code has changed since in ways that alter what is retrieved, and they have not been measured again: lexical query words are no longer stemmed twice (`salarié` became `salar`, which matches nothing), the Code du travail is read with its paragraphs, lists and tables, table text is no longer lost or shifted, and articles with a repeal scheduled for later are included (14,657 passages instead of 14,389).
+Retrieval on the 60-question test set (45 answerable questions; article level; 95% bootstrap intervals), measured on 2026-12-24 at commit `769cbdf`, on the 14,657 passages the parser builds, with the default settings and the embedded PostgreSQL 16.2 (exact vector search). The ten modes were run once, together, and all are listed:
 
-Retrieval on the 60-question test set (45 answerable questions; article level; 95% bootstrap intervals), run with three modes. The current code may not reproduce any of the three rows, and it has not been run on this set:
+| Mode | recall@5 | recall@10 | MRR@10 |
+|---|---|---|---|
+| lexical | 0.56 [0.42, 0.71] | 0.65 [0.51, 0.78] | 0.44 [0.32, 0.57] |
+| vector | 0.79 [0.68, 0.90] | 0.85 [0.75, 0.94] | 0.66 [0.54, 0.77] |
+| hybrid | 0.76 [0.64, 0.88] | 0.82 [0.71, 0.93] | 0.67 [0.55, 0.79] |
+| bm25 | 0.68 [0.55, 0.82] | 0.78 [0.64, 0.89] | 0.56 [0.44, 0.68] |
+| hybrid-bm25 | 0.83 [0.72, 0.93] | 0.86 [0.76, 0.96] | 0.72 [0.60, 0.83] |
+| lexical-rerank | 0.72 [0.59, 0.84] | 0.77 [0.65, 0.89] | 0.66 [0.53, 0.78] |
+| vector-rerank | 0.79 [0.68, 0.90] | 0.86 [0.76, 0.95] | 0.73 [0.62, 0.84] |
+| hybrid-rerank | 0.78 [0.66, 0.89] | 0.85 [0.74, 0.94] | 0.70 [0.59, 0.82] |
+| bm25-rerank | 0.76 [0.63, 0.88] | 0.82 [0.71, 0.92] | 0.69 [0.57, 0.81] |
+| hybrid-bm25-rerank | 0.79 [0.67, 0.91] | 0.86 [0.76, 0.96] | 0.70 [0.58, 0.82] |
 
-| Mode | recall@5 | recall@10 | MRR@10 | latency p50 / p95 (ms) |
-|---|---|---|---|---|
-| lexical | 0.55 [0.41, 0.70] | 0.65 [0.51, 0.78] | 0.44 [0.31, 0.57] | 126 / 598 |
-| vector | 0.79 [0.68, 0.90] | 0.85 [0.75, 0.94] | 0.68 [0.56, 0.79] | 331 / 902 |
-| hybrid | 0.77 [0.65, 0.88] | 0.86 [0.76, 0.96] | 0.69 [0.57, 0.81] | 493 / 1265 |
+What the paired 95% intervals show, without correction for multiple comparisons:
 
-Vector and hybrid beat lexical on every metric (paired intervals exclude 0); vector and hybrid cannot be told apart on 45 questions. Lexical search mostly misses paraphrases: it puts an expected article in the top 5 for 6 of the 19 paraphrased questions, against 14 for vector. Hybrid costs about 50% more time than vector for no measurable gain on this set. The latencies are those of the published run: no query was warmed up (the first one took 18 s in lexical mode and 1.4 s in vector mode, and is counted) and the report does not name the machine. Lexical there was meant to be plain `ts_rank` over all query words OR-ed, with no BM25 or length normalisation, and RRF's `k` (60) and the candidate count (100) were not tuned, so "beats lexical" is a statement about that baseline. BM25 and the reranker did not exist yet. Full report: [evals/results/2026-12-07-184014-test.md](evals/results/2026-12-07-184014-test.md).
+- The nine other modes beat `lexical` on these three metrics. `lexical` is plain `ts_rank` over all query words OR-ed, with no BM25 or length normalisation, so this is a statement about that baseline. It mostly misses paraphrases: it puts an expected article in the top 5 for 8 of the 19 paraphrased questions, against 14 for `vector`.
+- `vector`, `hybrid` and `hybrid-bm25` cannot be told apart on any metric. `hybrid-bm25` has the highest recall@5, but `hybrid` stays the default: 45 questions do not separate the two, and a default picked on the test set would need a new test set to be measured.
+- `bm25` alone is behind `hybrid` and `hybrid-bm25` on MRR@10.
+- The reranker improves `lexical` on every metric and `bm25` on recall@1 and MRR@10. After `vector`, `hybrid` or `hybrid-bm25` it makes no measurable difference, and it is slow on a CPU: the median question took more than 12 s with it and less than 1 s without, on a busy machine.
 
-Answers from gpt-oss-20b (open weights), served through an OpenAI-compatible endpoint, on hybrid retrieval as it was then (old lexical query, old corpus). The evidence gate is set at 0.87 and looks at the closest passage that vector search finds, whatever the retrieval mode: when its cosine similarity to the question is below the threshold, the question is refused without calling the model. That passage is not necessarily one of those shown to the model.
+No constant (RRF's `k`, candidate count, BM25's k1 and b, rerank depth) was tuned. No latency is given here: the machine was shared and busy, so the latency columns of the report cannot compare modes. Full report: [evals/results/2026-12-24-184129-test.md](evals/results/2026-12-24-184129-test.md). The [first measurement](evals/results/2026-12-07-184014-test.md) (2026-12-07; three modes, older parser and lexical query) gave close figures: for none of the three does a paired interval exclude 0 between the two dates.
+
+Answers from gpt-oss-20b (open weights), served through an OpenAI-compatible endpoint, recorded on 2026-12-07 on hybrid retrieval as it was then (older lexical query and corpus) and not generated again since. The evidence gate is set at 0.87 and looks at the closest passage that vector search finds, whatever the retrieval mode: when its cosine similarity to the question is below the threshold, the question is refused without calling the model. That passage is not necessarily one of those shown to the model.
 
 | Measure | Result |
 |---|---|
@@ -97,16 +109,7 @@ The test set (`evals/questions.jsonl`) has 45 questions written from articles dr
 
 ## Development comparison
 
-This section is a dated snapshot, not a description of the current system. The run was made on 2026-12-23 at commit `6ec8a91`, on the corpus as the parser built it then (14,389 passages). The parser has changed since (more articles; paragraphs, lists and tables kept), it now builds 14,657 passages, and the run has not been redone on them.
-
-All ten modes were also run on the development set (36 answerable questions), with no constant tuned before or after. This is not a published result, so no score from it is quoted here; the report, stamped "NOT PUBLISHABLE", is [evals/results/2026-12-23-235931-dev.md](evals/results/2026-12-23-235931-dev.md). What it showed, going by 95% paired intervals without correction for multiple comparisons:
-
-- All nine other modes did better than `lexical` (`ts_rank`) on recall@5, and `bm25` did better than it on all four metrics. Part of that does not hold without the eight answerable questions first written to debug the pipeline, a smaller sample too: on the 28 added later, only six of the nine still do on recall@5 (not `vector`, `bm25` or `hybrid-bm25`), and `bm25` only on recall@1 and MRR@10.
-- `bm25` and `hybrid-bm25` could not be told apart from `vector` or `hybrid` on recall@5, nor `hybrid-bm25` from `hybrid` on any metric.
-- The reranker improved `lexical` on recall@5 and MRR@10. After any of the four other first stages it made no measurable difference on either.
-- The reranker is costly on a CPU: `hybrid-rerank` takes tens of CPU seconds a question where `hybrid` takes a few at most. No exact figure is given: informal timings moved a lot with the load of the machine. The latency columns of the report were taken on a loaded machine too and cannot compare modes.
-
-So `hybrid` stays the default and nothing here argues for turning the reranker on. With 36 questions, "cannot be told apart" does not mean "equal".
+The same ten modes were run on the development set (36 answerable questions) at the same commit. It is not a published result, so no score from it is quoted here; the report, stamped "NOT PUBLISHABLE", is [evals/results/2026-12-24-193000-dev.md](evals/results/2026-12-24-193000-dev.md). It points the same way on two things: `hybrid-bm25` could not be told apart from `hybrid` on any metric, and the reranker improved `lexical` on recall@5 and MRR@10 but made no measurable difference on either after the four other first stages.
 
 ## Infrastructure
 
@@ -126,8 +129,8 @@ AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration
 - The citation checker verifies provenance (ids and quotes come from the retrieved passages), not that a quote supports the claim.
 - The test questions were drafted by an LLM from the target article, not written by users or lawyers; the review steps are described in [evals/README.md](evals/README.md) but are not reproducible from this repository. Extra expected articles on 8 Syntec questions may have been found with the lexical search that is being scored.
 - Answers come from one open-weight model in one run; a larger or hosted model was not tried.
-- BM25, `hybrid-bm25` and the reranker have not been run on the test set.
-- On the embedded PostgreSQL 16.2, the HNSW index is built but the vector query does not use it, because it breaks ties by passage id: `EXPLAIN` shows a sequential scan, so vector search is exact there. On PostgreSQL 17.12 (CI and `docker-compose.yml` use version 17) the planner does use the index and sorts the ties afterwards, so the search is approximate there.
+- The retrieval modes were compared on 45 questions, with many pairs of modes and no correction for it. "Cannot be told apart" does not mean "equal".
+- On the embedded PostgreSQL 16.2, the HNSW index is built but the vector query does not use it, because it breaks ties by passage id: `EXPLAIN` shows a sequential scan, so vector search is exact there. On PostgreSQL 17.12 (CI and `docker-compose.yml` use version 17) the planner does use the index and sorts the ties afterwards, so the search is approximate there. The published retrieval figures were measured on 16.2.
 - The retrieval baselines are simple (see above), the published report's 12 paired intervals are reported without correction for multiple comparisons, and the corpus includes the Syntec agreement, which public retrieval benchmarks may also use: overlap with the embedding model's training data was not checked.
 - Terraform has never been applied to real AWS, and the emulator does not enforce IAM. This is not legal advice.
 
