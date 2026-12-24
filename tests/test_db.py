@@ -11,6 +11,7 @@ import pytest
 
 from ragbench import db, retrieve
 from ragbench.embed import HashEmbedder
+from ragbench.rerank import OverlapReranker
 
 
 def _connect(url):
@@ -154,6 +155,17 @@ def test_a_rebuild_that_fails_on_bm25_keeps_the_previous_index(built, passages, 
         db.build_index(conn, passages[:3], emb[:3])
     assert _count(conn) == 5 and db.index_provenance(conn) == provenance
     assert retrieve.bm25(conn, "salarié travail") == before
+
+
+def test_reranking_drops_the_passages_that_a_rebuild_removed_meanwhile(built, passages):
+    conn, emb = built
+    r = retrieve.Retriever(conn, reranker=OverlapReranker())
+    query = "salarié cadres santé"
+    rankings = {"bm25": r.rank(query, "bm25")}
+    assert {"A4#0", "A5#0"} <= {h.passage_id for h in rankings["bm25"]}
+    db.build_index(conn, passages[:3], emb[:3])
+    hits = r.combine(query, retrieve.mode_spec("bm25-rerank"), rankings, 10)
+    assert {h.passage_id for h in hits} == {"A1#0", "A2#0", "A3#0"}
 
 
 def test_rebuilding_the_bm25_tables_keeps_their_index_names_and_the_provenance(built):

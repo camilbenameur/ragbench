@@ -231,6 +231,7 @@ class Retriever:
                 ([h.passage_id for h in head],),
             ).fetchall()
         )
+        head = [h for h in head if h.passage_id in texts]  # a rebuild may have removed some
         scores = self.reranker.score(query, [texts[h.passage_id] for h in head])
         order = sorted(range(len(head)), key=lambda i: (-scores[i], i))  # ties keep their order
         return [replace(head[i], score=float(scores[i])) for i in order]
