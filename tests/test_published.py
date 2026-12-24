@@ -18,7 +18,7 @@ ROOT = Path(__file__).parent.parent
 EVALS = ROOT / "evals"
 README = (ROOT / "README.md").read_text()
 RECORDED = EVALS / "recorded" / "test-gpt-oss-20b.jsonl"
-ANSWERS_REPORT = EVALS / "results" / "2026-12-23-232910-answers-test-gpt-oss-20b.json"
+ANSWERS_REPORT = EVALS / "results" / "2026-12-24-024821-answers-test-gpt-oss-20b.json"
 RETRIEVAL_REPORT = EVALS / "results" / "2026-12-07-184014-test.json"
 DEV_REPORT = EVALS / "results" / "2026-12-23-235931-dev.json"
 # The dev report is a snapshot: the questions and the modes of that run, not the current ones.
