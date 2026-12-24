@@ -1,9 +1,11 @@
+import json
 import time
 
 import pytest
 
-from ragbench import answer_eval, evaluate
+from ragbench import answer_eval, cli, evaluate
 from ragbench.questions import Question
+from ragbench.retrieve import Retriever
 
 
 def test_score_ranking_exact_values():
@@ -54,6 +56,34 @@ def test_pairs_use_only_questions_scored_in_both_modes():
     assert {p["n"] for p in pairs} == {2}
 
 
+def test_modes_outside_the_published_three_are_paired_too():
+    per_mode = {"vector": rows([1, 0]), "another-mode": rows([1, 1])}
+    _, pairs = evaluate.summarise(per_mode, n_boot=100)
+    assert {(p["a"], p["b"]) for p in pairs} == {("vector", "another-mode")}
+
+
+def test_the_order_of_the_modes_asked_for_does_not_flip_the_differences():
+    per_mode = {"bm25": rows([1, 1]), "lexical": rows([1, 0])}
+    _, pairs = evaluate.summarise(per_mode, n_boot=100)
+    first = pairs[0]
+    assert (first["a"], first["b"], first["diff_a_minus_b"]) == ("lexical", "bm25", -0.5)
+
+
+def test_the_report_records_the_bm25_parameters():
+    meta = {"embedding_model": "x", "rrf_k": 60, "candidates": 100, "bm25_k1": 1.2, "bm25_b": 0.75}
+    rep = evaluate.build_report([q("llm-drafted", "test")], {"bm25": rows([1])}, meta, n_boot=50)
+    assert "BM25 k1 = 1.2, b = 0.75" in evaluate.render_markdown(rep)
+
+
+def test_the_report_names_the_reranker_its_revision_and_its_depth():
+    rep = evaluate.build_report([q("llm-drafted", "test")], {"bm25": rows([1])}, {}, n_boot=50)
+    rep.update(embedding_model="x", rrf_k=60, candidates=100)
+    rep.update(reranker=None, reranker_revision=None, rerank_depth=None)
+    assert "reranker" not in evaluate.render_markdown(rep)
+    rep.update(reranker="ce", reranker_revision="a" * 40, rerank_depth=30)
+    assert "- reranker: ce @ aaaaaaaaaaaa; depth = 30 passages" in evaluate.render_markdown(rep)
+
+
 def q(author, split):
     return Question("x1", "une question ?", ["A"], True, author, split)
 
@@ -66,6 +96,14 @@ def test_either_dev_marker_makes_a_retrieval_report_unpublishable(author, split)
     per_mode = {"lexical": rows([1, 0, 1, 1])}
     rep = evaluate.build_report([q(author, split)], per_mode, {}, n_boot=50)
     assert rep["publishable"] is False
+
+
+def test_a_retrieval_report_with_nothing_scored_is_valid_json_and_renders_n_a(tmp_path):
+    meta = {"embedding_model": "n/a", "rrf_k": 60, "candidates": 100}
+    rep = evaluate.build_report([], {"lexical": [], "vector": []}, meta, n_boot=50)
+    j, m = evaluate.write_report(rep, tmp_path)
+    json.loads(j.read_text(), parse_constant=lambda c: pytest.fail(f"{c} is not JSON"))
+    assert "n/a / n/a" in m.read_text()
 
 
 def test_a_test_split_report_is_publishable():
@@ -119,3 +157,31 @@ def test_machine_info_names_the_cpu_and_the_report_prints_it():
     )
     rep.update(embedding_model="x", rrf_k=60, candidates=100)
     assert "machine:" in evaluate.render_markdown(rep)
+
+
+def test_eval_records_the_postgresql_and_pgvector_versions(
+    indexed_conn, passages, tmp_path, monkeypatch
+):
+    """The planner, hence the use of the approximate index, depends on the server version."""
+    processed = tmp_path / "processed"
+    processed.mkdir()
+    (processed / "passages.jsonl").write_text("".join(json.dumps(p) + "\n" for p in passages))
+    questions = tmp_path / "questions.jsonl"
+    question = {
+        "id": "q1", "question": "durée légale du travail", "expected_ids": ["A1"],
+        "answerable": True, "author": "human", "split": "test",
+    }  # fmt: skip
+    questions.write_text(json.dumps(question) + "\n")
+    monkeypatch.setattr(cli, "_retriever", lambda args, modes: Retriever(indexed_conn))
+    out = tmp_path / "results"
+    argv = ["--data", str(tmp_path), "eval", "--questions", str(questions), "--modes", "lexical"]
+    assert cli.main([*argv, "--out", str(out), "--bootstrap", "10"]) == 0
+
+    (server,) = indexed_conn.execute("SHOW server_version").fetchone()
+    (pgvector,) = indexed_conn.execute(
+        "SELECT extversion FROM pg_extension WHERE extname = 'vector'"
+    ).fetchone()
+    report = json.loads(next(out.glob("*.json")).read_text())
+    assert report["database"] == {"postgresql": server, "pgvector": pgvector}
+    text = next(out.glob("*.md")).read_text()
+    assert f"- database: PostgreSQL {server}, pgvector {pgvector}" in text

@@ -69,3 +69,18 @@ def test_append_and_next_id(tmp_path):
     with pytest.raises(QuestionError, match="already exists"):
         qm.append(f, Question("q001", "Une autre question ?", ["A1"], True, "human", "test"))
     assert len(qm.load(f)) == 1
+
+
+def test_append_to_a_file_with_no_final_newline(tmp_path):
+    p = tmp_path / "q.jsonl"
+    first = Question("q001", "Une première question ?", ["A"], True, "human", "test")
+    p.write_text(json.dumps(first.to_json(), ensure_ascii=False))
+    qm.append(p, Question("q002", "Une seconde question ?", ["B"], True, "human", "test"))
+    assert [q.id for q in qm.load(p)] == ["q001", "q002"]
+
+
+def test_next_id_does_not_reuse_an_id_after_a_line_was_removed(tmp_path):
+    f = tmp_path / "q.jsonl"
+    f.write_text("".join(json.dumps(good(id=i)) + "\n" for i in ("q001", "q003", "test-x-09")))
+    assert qm.next_id(f) == "q004"
+    assert qm.next_id(f, "dev") == "dev001"

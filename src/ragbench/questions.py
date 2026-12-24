@@ -15,6 +15,7 @@ One JSON object per line:
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -91,7 +92,7 @@ def validate(q: dict, known_ids: set[str] | None = None) -> Question:
 def load(path: Path, known_ids: set[str] | None = None) -> list[Question]:
     out: list[Question] = []
     seen: set[str] = set()
-    for n, line in enumerate(Path(path).read_text().splitlines(), start=1):
+    for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip():
             continue
         try:
@@ -112,12 +113,17 @@ def append(path: Path, q: Question, known_ids: set[str] | None = None) -> None:
     if path.exists() and any(e.id == q.id for e in load(path)):
         raise QuestionError(f"id {q.id!r} already exists in {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as f:
+    unterminated = path.exists() and path.read_bytes()[-1:] not in (b"", b"\n")
+    with path.open("a", encoding="utf-8") as f:
+        if unterminated:  # or the new object would share the last line
+            f.write("\n")
         f.write(json.dumps(q.to_json(), ensure_ascii=False) + "\n")
 
 
 def next_id(path: Path, prefix: str = "q") -> str:
-    n = 1
+    """One past the highest number used with `prefix`; counting lines would reuse an id."""
+    used = [0]
     if Path(path).exists():
-        n = len(load(path)) + 1
-    return f"{prefix}{n:03d}"
+        pattern = re.compile(rf"{re.escape(prefix)}(\d+)")
+        used += [int(m[1]) for q in load(path) if (m := pattern.fullmatch(q.id))]
+    return f"{prefix}{max(used) + 1:03d}"

@@ -1,11 +1,22 @@
+import json
+import threading
+import tomllib
+from pathlib import Path
+
+import httpx
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.conninfo import make_conninfo
 
+import ragbench
+from ragbench import api, cli, db
 from ragbench.answer import AskConfig
 from ragbench.api import create_app
 from ragbench.embed import HashEmbedder
-from ragbench.llm import BudgetExceeded, StubLLM
+from ragbench.llm import BudgetExceeded, OpenAICompatLLM, StubLLM
 from ragbench.obslog import StructuredLog
+from ragbench.rerank import OverlapReranker
 from ragbench.retrieve import Retriever
 
 
@@ -24,7 +35,7 @@ def test_healthz(client):
 
 
 def test_search_modes(client):
-    for mode in ("lexical", "vector", "hybrid"):
+    for mode in ("lexical", "vector", "hybrid", "bm25", "hybrid-bm25"):
         r = client.get("/search", params={"q": "durée légale du travail", "mode": mode, "limit": 3})
         assert r.status_code == 200
         res = r.json()["results"]
@@ -78,12 +89,41 @@ def test_healthz_reports_database_failure():
 def test_lexical_only_deployment_serves_lexical_and_answers_503_otherwise(indexed_conn):
     app = create_app(Retriever(indexed_conn, None), StubLLM(), AskConfig(min_evidence=-1.0))
     c = TestClient(app)
-    ok = c.get("/search", params={"q": "durée légale du travail", "mode": "lexical"})
-    assert ok.status_code == 200 and ok.json()["results"][0]["article_id"] == "A1"
-    for mode in ("vector", "hybrid"):
+    for mode in ("lexical", "bm25"):
+        ok = c.get("/search", params={"q": "durée légale du travail", "mode": mode})
+        assert ok.status_code == 200 and ok.json()["results"][0]["article_id"] == "A1"
+    for mode in ("vector", "hybrid", "hybrid-bm25"):
         r = c.get("/search", params={"q": "durée légale", "mode": mode})
         assert r.status_code == 503 and "no embedding model" in r.json()["detail"]
     assert c.post("/ask", json={"question": "Quelle est la durée légale ?"}).status_code == 503
+
+
+def test_an_index_without_bm25_statistics_answers_503_to_the_bm25_modes(indexed_conn):
+    retriever = Retriever(indexed_conn, HashEmbedder())
+    search = TestClient(create_app(retriever, StubLLM()))
+    ask = TestClient(create_app(retriever, StubLLM(), AskConfig(mode="bm25")))
+    indexed_conn.execute("COMMENT ON TABLE passages IS NULL")
+    try:
+        for r in (
+            search.get("/search", params={"q": "durée légale", "mode": "bm25"}),
+            search.get("/search", params={"q": "durée légale", "mode": "hybrid-bm25"}),
+            ask.post("/ask", json={"question": "Quelle est la durée légale ?"}),
+        ):
+            assert r.status_code == 503 and "BM25" in r.json()["detail"]
+    finally:
+        db.build_bm25(indexed_conn)  # the database is shared with the other tests
+
+
+def test_a_deployment_without_a_reranker_answers_503_to_the_rerank_modes(indexed_conn):
+    retriever = Retriever(indexed_conn, HashEmbedder())
+    search = TestClient(create_app(retriever, StubLLM()))
+    ask = TestClient(create_app(retriever, StubLLM(), AskConfig(mode="hybrid-rerank")))
+    for r in (
+        search.get("/search", params={"q": "durée légale", "mode": "vector-rerank"}),
+        search.get("/search", params={"q": "durée légale", "mode": "hybrid-bm25-rerank"}),
+        ask.post("/ask", json={"question": "Quelle est la durée légale ?"}),
+    ):
+        assert r.status_code == 503 and "no reranker" in r.json()["detail"]
 
 
 def test_ask_answers_429_when_the_spending_cap_is_reached(indexed_conn):
@@ -98,3 +138,203 @@ def test_ask_answers_429_when_the_spending_cap_is_reached(indexed_conn):
     )
     r = TestClient(app).post("/ask", json={"question": "durée légale du travail"})
     assert r.status_code == 429 and "cap" in r.json()["detail"]
+
+
+def _connector(conn):
+    url = make_conninfo(conn.info.dsn, password=conn.info.password)
+    return lambda: db.connect(Path("unused"), url=url)
+
+
+def _kill(admin, conn):
+    """What a database restart does to a session."""
+    admin.execute("SELECT pg_terminate_backend(%s, 5000)", (conn.info.backend_pid,))
+
+
+@pytest.mark.parametrize("first", ["/healthz", "/search?q=heures&mode=lexical"])
+def test_the_api_reconnects_after_losing_its_database_connection(indexed_conn, first):
+    connect = _connector(indexed_conn)
+    r = Retriever(connect(), HashEmbedder())
+    app = create_app(r, StubLLM(), AskConfig(min_evidence=-1.0), connect=connect)
+    c = TestClient(app, raise_server_exceptions=False)
+    lost = r.conn
+    _kill(indexed_conn, lost)
+    c.get(first)  # this request may be the one that finds the connection dead
+    assert c.get("/healthz").status_code == 200
+    assert c.get("/search", params={"q": "heures", "mode": "hybrid"}).status_code == 200
+    assert c.post("/ask", json={"question": "durée légale du travail"}).status_code == 200
+    assert r.conn is not lost
+    r.conn.close()
+
+
+@pytest.mark.parametrize(
+    "mode", ["bm25", "hybrid-bm25", "bm25-rerank", "hybrid-rerank", "hybrid-bm25-rerank"]
+)
+def test_the_new_modes_answer_503_on_a_cut_connection_then_use_the_new_one(indexed_conn, mode):
+    connect = _connector(indexed_conn)
+    r = Retriever(connect(), HashEmbedder(), reranker=OverlapReranker())
+    cfg = AskConfig(mode=mode, min_evidence=-1.0)
+    c = TestClient(create_app(r, StubLLM(), cfg, connect=connect), raise_server_exceptions=False)
+    requests = [
+        lambda: c.get("/search", params={"q": "durée légale du travail", "mode": mode}),
+        lambda: c.post("/ask", json={"question": "durée légale du travail"}),
+    ]
+    try:
+        for send in requests:
+            _kill(indexed_conn, r.conn)
+            failed = send()
+            assert failed.status_code == 503 and "database unavailable" in failed.json()["detail"]
+            assert send().status_code == 200
+    finally:
+        r.conn.close()
+
+
+def test_the_api_keeps_trying_while_the_database_is_down(indexed_conn):
+    connect = _connector(indexed_conn)
+    down = [True]
+
+    def flaky():
+        if down.pop() if down else False:
+            raise psycopg.OperationalError("still starting")
+        return connect()
+
+    r = Retriever(connect(), HashEmbedder())
+    r.conn.close()
+    c = TestClient(create_app(r, StubLLM(), connect=flaky))
+    assert c.get("/healthz").status_code == 503
+    assert c.get("/healthz").status_code == 200
+    r.conn.close()
+
+
+def test_serve_gives_the_api_a_way_to_reconnect(monkeypatch):
+    import uvicorn
+
+    seen = {}
+    monkeypatch.setattr(cli, "_retriever", lambda args, modes: "retriever")
+    monkeypatch.setattr(db, "connect", lambda data_dir: f"connection to {data_dir}")
+    monkeypatch.setattr(api, "create_app", lambda *a, **kw: seen.update(kw))
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)
+    cli.main(["--data", "somewhere", "serve"])
+    assert seen["connect"]() == "connection to somewhere"
+
+
+def test_a_cut_database_connection_answers_503_then_is_reopened(indexed_conn, tmp_path):
+    url = make_conninfo(indexed_conn.info.dsn, password=indexed_conn.info.password)
+
+    def connect():
+        return db.connect(tmp_path, url=url)
+
+    r = Retriever(connect(), HashEmbedder())
+    app = create_app(r, StubLLM(), AskConfig(min_evidence=-1.0), connect=connect)
+    c = TestClient(app, raise_server_exceptions=False)
+
+    def cut():
+        pid = r.conn.info.backend_pid
+        # wait up to 5 s for the backend to be gone
+        indexed_conn.execute("SELECT pg_terminate_backend(%s, 5000)", (pid,))
+
+    requests = [
+        lambda: c.get("/search", params={"q": "durée légale du travail"}),
+        lambda: c.post("/ask", json={"question": "durée légale du travail"}),
+        lambda: c.get("/healthz"),
+    ]
+    try:
+        for send in requests:
+            cut()
+            failed = send()
+            assert failed.status_code == 503 and "database unavailable" in failed.json()["detail"]
+            assert send().status_code == 200
+    finally:
+        r.conn.close()
+
+
+def test_the_package_and_the_api_report_the_released_version():
+    pyproject = Path(__file__).parent.parent / "pyproject.toml"
+    released = tomllib.loads(pyproject.read_text())["project"]["version"]
+    assert ragbench.__version__ == released
+    assert create_app(None, StubLLM()).version == released
+
+
+@pytest.mark.parametrize("log_text", [False, True])
+def test_search_logs_the_fingerprint_and_the_text_only_on_request(indexed_conn, tmp_path, log_text):
+    path = tmp_path / "s.jsonl"
+    sink = StructuredLog(path, log_text=log_text)
+    c = TestClient(create_app(Retriever(indexed_conn, None), StubLLM(), sink=sink))
+    assert c.get("/search", params={"q": "durée légale", "mode": "lexical"}).status_code == 200
+    assert c.get("/search", params={"q": "durée légale", "mode": "vector"}).status_code == 503
+    ok, failed = [json.loads(line) for line in path.read_text().splitlines()]
+    for line in (ok, failed):
+        assert line["question_len"] == 12 and len(line["question_sha256"]) == 12
+        assert line.get("question") == ("durée légale" if log_text else None)
+    assert "error" not in ok and failed["error"] == "NoEmbedder"
+
+
+def test_a_slow_log_mirror_does_not_hold_the_request_lock():
+    writing, release = threading.Event(), threading.Event()
+
+    class SlowMirror:
+        def write(self, _record):
+            writing.set()
+            release.wait(30)
+
+    class Conn:
+        def execute(self, *a):
+            return self
+
+        def fetchone(self):
+            return (1,)
+
+    class NoHits:
+        conn = Conn()
+
+        def search(self, q, mode, limit):
+            return []
+
+    client = TestClient(
+        create_app(NoHits(), StubLLM(), sink=StructuredLog(None, mirrors=[SlowMirror()]))
+    )
+    search = threading.Thread(target=client.get, args=("/search?q=heures",))
+    health: list[int] = []
+    probe = threading.Thread(target=lambda: health.append(client.get("/healthz").status_code))
+    search.start()
+    try:
+        assert writing.wait(5)
+        probe.start()
+        probe.join(5)
+        assert health == [200]  # answered while the mirror was still writing
+    finally:
+        release.set()
+        search.join()
+        if probe.ident:
+            probe.join()
+
+
+def _refused(request):
+    raise httpx.ConnectError("connection refused", request=request)
+
+
+def _too_slow(request):
+    raise httpx.ReadTimeout("timed out", request=request)
+
+
+@pytest.mark.parametrize(
+    "server",
+    [
+        _refused,
+        _too_slow,
+        lambda request: httpx.Response(503, text="secret-body: loading the model"),
+        lambda request: httpx.Response(200, text="<html>secret-body</html>"),
+        lambda request: httpx.Response(200, json={"choices": [{"message": {"content": [1]}}]}),
+    ],
+    ids=["unreachable", "timeout", "http-503", "html-200", "content-not-text"],
+)
+def test_ask_answers_502_when_the_model_server_fails(indexed_conn, server, caplog):
+    model = OpenAICompatLLM(
+        "http://model.internal:8080/v1",
+        "m",
+        client=httpx.Client(transport=httpx.MockTransport(server)),
+        retry_delays=(),
+    )
+    app = create_app(Retriever(indexed_conn, HashEmbedder()), model, AskConfig(min_evidence=-1.0))
+    r = TestClient(app).post("/ask", json={"question": "durée légale du travail"})
+    assert r.status_code == 502 and r.json() == {"detail": "the model server failed to answer"}
+    assert "model.internal" in caplog.text

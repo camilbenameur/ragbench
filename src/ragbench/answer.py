@@ -7,8 +7,8 @@ Flow of `ask`:
 3. build a prompt where the passages are quoted data, never instructions;
 4. parse the model output (JSON), then verify every citation by program:
    - each cited article id must be one of the retrieved passages' article ids;
-   - each quote must be present, after whitespace/case/apostrophe normalisation, in the text of
-     the passages retrieved for that article;
+   - each quote must be present, after whitespace/case/apostrophe/hyphen normalisation, in the
+     text of the passages retrieved for that article;
    - any article id or Labour Code number ("L. 3121-27") written inside the answer text must
      also belong to a retrieved article;
    - an answer without any citation is rejected.
@@ -24,13 +24,14 @@ import html
 import json
 import re
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from .llm import LLM, Pricing, Usage
 from .obslog import RequestLog, StructuredLog, question_fingerprint
-from .retrieve import DEFAULT_RRF_K, Hit, Retriever, lexical, rrf, vector
+from .retrieve import Hit, Retriever, mode_spec
 
-# Best cosine below which the system abstains. Uncalibrated: read off the 10 dev questions
+# Best cosine below which the system abstains. Uncalibrated: read off the first 10 dev questions
 # (answerable 0.886-0.908, unanswerable 0.820 and 0.853).
 DEFAULT_MIN_EVIDENCE = 0.87
 DEFAULT_PASSAGES = 5
@@ -57,12 +58,31 @@ If the passages do not contain the answer, reply {"refusal": true, "answer": nul
 Never cite an id that is not in the provided passages."""
 
 _ID_RE = re.compile(r"\b(?:LEGIARTI|KALIARTI)\d{12}\b", re.IGNORECASE)
-# Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "D. 1234-5-6").
-_NUM_RE = re.compile(r"\b([LRD])\.?\s?(\d{4}-\d+(?:-\d+)*)\b")
+# Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "D. 1234-5-6", "R*1422-1"). A dash
+# followed by "3121-" starts another number ("L. 3121-27–3121-30" is a range), not a new part of this
+# one.
+_NUMBER = r"(\d{4}-\d+(?:-(?!\d{4}-)\d+)*)\b"
+_NUM_RE = re.compile(r"\b([LRD])\.?\s*(?:\*\.?\s*)?" + _NUMBER, re.IGNORECASE)
+# The next number of a list, which does not repeat the letter ("L. 3121-27 et 3121-28").
+_NEXT_NUM_RE = re.compile(r"\s*(?:,|/|et\b|ou\b|à\b|ainsi que\b)\s*" + _NUMBER)
+# Hyphens and dashes that stand for "-" (U+2010 to U+2015, and the minus sign U+2212).
+_DASHES = dict.fromkeys([*range(0x2010, 0x2016), 0x2212], "-")
 
 
-def _num_key(letter: str, number: str) -> str:
-    return f"{letter.upper()}{number}"
+def _plain_dashes(s: str) -> str:
+    return s.translate(_DASHES)
+
+
+def _article_numbers(text: str) -> Iterator[tuple[str, str]]:
+    """(comparison key, number as written) for every Labour Code number in `text`."""
+    original, text = text, _plain_dashes(text)  # one character for one: the offsets still match
+    for m in _NUM_RE.finditer(text):
+        letter = m.group(1).upper()
+        yield f"{letter}{m.group(2)}", original[m.start() : m.end()]
+        end = m.end()
+        while more := _NEXT_NUM_RE.match(text, end):
+            yield f"{letter}{more.group(1)}", f"{letter}. {more.group(1)}"
+            end = more.end()
 
 
 def neutralise(text: str, attribute: bool = False) -> str:
@@ -92,7 +112,7 @@ def build_prompt_from_passages(question: str, passages: list[dict]) -> tuple[str
 
 
 def _norm(s: str) -> str:
-    s = unicodedata.normalize("NFKC", s).casefold()
+    s = _plain_dashes(unicodedata.normalize("NFKC", s)).casefold()
     s = s.replace("’", "'").replace("‘", "'").replace(" ", " ")
     return " ".join(s.split())
 
@@ -157,13 +177,14 @@ def verify_citations(parsed: Parsed, passages: list[dict]) -> list[str]:
     # A number is allowed if it is a retrieved article's own number or is written in a retrieved
     # text (the Code is full of cross-references, and a faithful quote repeats them).
     retrieved_nums = {
-        _num_key(*m.groups())
+        key
         for p in passages
-        for m in _NUM_RE.finditer(f"{p.get('display_num') or ''} {p['text']}")
+        for text in (p.get("display_num") or "", p["text"])
+        for key, _ in _article_numbers(text)
     }
-    for m in _NUM_RE.finditer(parsed.answer or ""):
-        if _num_key(*m.groups()) not in retrieved_nums:
-            problems.append(f"answer text mentions article {m.group(0)}, which was not retrieved")
+    for key, written in _article_numbers(parsed.answer or ""):
+        if key not in retrieved_nums:
+            problems.append(f"answer text mentions article {written}, which was not retrieved")
     return problems
 
 
@@ -218,18 +239,11 @@ def retrieve_with_evidence(
     retriever: Retriever, question: str, limit: int, mode: str = "hybrid"
 ) -> tuple[list[Hit], float | None]:
     """Ranking in `mode`, plus the best cosine similarity of the vector side (the evidence score)."""
-    qvec = retriever._qvec(question)
-    vec = vector(retriever.conn, qvec, retriever.candidates)
-    lex = lexical(retriever.conn, question, retriever.candidates)
-    if mode == "hybrid":
-        hits = rrf([lex, vec], retriever.rrf_k or DEFAULT_RRF_K)[:limit]
-    elif mode == "vector":
-        hits = vec[:limit]
-    elif mode == "lexical":
-        hits = lex[:limit]
-    else:
-        raise ValueError(f"unknown retrieval mode {mode!r}")
-    return hits, (vec[0].score if vec else None)
+    spec = mode_spec(mode)
+    needed = dict.fromkeys((*spec.rankers, "vector"))
+    rankings = {r: retriever.rank(question, r) for r in needed}
+    best = rankings["vector"][0].score if rankings["vector"] else None
+    return retriever.combine(question, spec, rankings, limit), best
 
 
 def decide(raw: str, passages: list[dict]) -> tuple[str, Parsed | None, list[str]]:

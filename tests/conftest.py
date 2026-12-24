@@ -1,7 +1,10 @@
+import json
+
 import pytest
+from psycopg.conninfo import make_conninfo
 
 from pgtest import open_test_db, refuse_foreign_passages
-from ragbench import db
+from ragbench import cli, db
 from ragbench.embed import HashEmbedder
 
 PASSAGES = [
@@ -62,3 +65,44 @@ def indexed_conn(tmp_path_factory):
     db.build_index(conn, passages, emb)
     yield conn
     conn.close()
+
+
+@pytest.fixture
+def fresh_db(indexed_conn):
+    """URL of an empty database of its own, for tests that rebuild the index."""
+    name = "ragbench_fresh"
+    drop = f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"
+    indexed_conn.execute(drop)
+    indexed_conn.execute(f"CREATE DATABASE {name}")
+    info = indexed_conn.info
+    yield make_conninfo(info.dsn, dbname=name, password=info.password)
+    indexed_conn.execute(drop)
+
+
+@pytest.fixture
+def on_test_db(indexed_conn, monkeypatch, tmp_path, passages):
+    """`ragbench ...` through `cli.main`, against the test database with the hash embedder.
+
+    Returns `run(command, *options)`, a question file (one test and one dev question) and the
+    temporary directory.
+    """
+    monkeypatch.setattr(db, "connect", lambda *_a, **_k: indexed_conn)
+    (tmp_path / "processed").mkdir()
+    (tmp_path / "processed" / "passages.jsonl").write_text(
+        "".join(json.dumps(p) + "\n" for p in passages)
+    )
+    questions = tmp_path / "q.jsonl"
+    text = "durée légale du travail effectif"
+    base = {"answerable": True, "expected_ids": ["A1"], "author": "llm-drafted", "notes": ""}
+    questions.write_text(
+        "".join(
+            json.dumps({"id": qid, "question": text, "split": split, **base}) + "\n"
+            for qid, split in (("t1", "test"), ("d1", "dev"))
+        )
+    )
+
+    def run(command, *options):
+        argv = ["--data", str(tmp_path), command, "--fake-embedder", *map(str, options)]
+        return cli.main(argv)
+
+    return run, questions, tmp_path

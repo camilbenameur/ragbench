@@ -112,9 +112,46 @@ def test_the_cache_metadata_records_the_model_revision_and_library_versions(tmp_
     p = tmp_path / "passages.jsonl"
     p.write_text("\n".join(json.dumps(x) for x in passages) + "\n")
     cache = tmp_path / "emb"
-    e = embed.HashEmbedder()
-    embed.embed_shard(p, cache, 0, 1, e)
+
+    class LabelledAsPinned(embed.HashEmbedder):
+        name, revision = embed.MODEL_NAME, embed.MODEL_REVISION
+
+    embed.embed_shard(p, cache, 0, 1, LabelledAsPinned())
     embed.merge_shards(p, cache, 1)
     meta = json.loads((cache / "meta.json").read_text())
     assert meta["revision"] == embed.MODEL_REVISION
     assert {"torch", "transformers"} <= meta["libraries"].keys()
+
+
+def test_passages_longer_than_the_model_input_are_counted_and_reported(
+    tmp_path, passages, monkeypatch, capsys
+):
+    import json
+
+    from ragbench import cli
+
+    class Words:
+        def __call__(self, texts, truncation, **kw):
+            assert truncation is False
+            return {"input_ids": [t.split() for t in texts]}
+
+    e = embed.E5Embedder(max_length=4, tokenizer=Words(), model=object())
+    assert e.count_cut(["a b c d", "a b"]) == 1  # the "passage:" prefix takes a place too
+
+    class Fake(embed.HashEmbedder):
+        max_length = 20
+        name, revision = embed.MODEL_NAME, embed.MODEL_REVISION  # or the merge refuses it
+
+        def __init__(self, threads=None):
+            pass
+
+        def count_cut(self, texts):
+            return sum(len(t.split()) > self.max_length for t in texts)
+
+    monkeypatch.setattr(embed, "E5Embedder", Fake)
+    (tmp_path / "processed").mkdir()
+    (tmp_path / "processed" / "passages.jsonl").write_text(
+        "".join(json.dumps(x) + "\n" for x in passages)
+    )
+    assert cli.main(["--data", str(tmp_path), "embed"]) == 0
+    assert "of 5 passages exceed 20 tokens" in capsys.readouterr().err

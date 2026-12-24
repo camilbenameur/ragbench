@@ -56,6 +56,15 @@ def test_guard_blocks_before_the_call_that_could_exceed_the_cap():
     assert inner.calls == 1
 
 
+@pytest.mark.parametrize("system, user", [("x" * 9000, ""), ("", "x" * 9000)])
+def test_the_cap_counts_the_prompt(system, user):
+    inner = Fixed()
+    g = GuardedLLM(inner, CostGuard(2.5, Pricing(1000.0, 1000.0)))  # 1 USD per 1000 tokens
+    with pytest.raises(BudgetExceeded):
+        g.complete(system, user, 1)  # ~3000 prompt tokens, 1 output token
+    assert inner.calls == 0
+
+
 def test_guard_allows_calls_under_the_cap():
     inner = Fixed()
     g = GuardedLLM(inner, CostGuard(10.0, Pricing(1.0, 1.0)))
@@ -84,6 +93,7 @@ def _llm(handler, **kw):
     from ragbench.llm import OpenAICompatLLM
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
+    kw.setdefault("retry_delays", (0, 0))
     return OpenAICompatLLM("http://127.0.0.1:18080/v1/", "some-model", client=client, **kw)
 
 
@@ -168,3 +178,352 @@ def test_openai_compat_behind_the_cost_guard_uses_real_usage():
 def test_guard_estimate_is_more_pessimistic_than_the_plain_estimate():
     text = "x" * 300
     assert estimate_tokens(text, 3) > estimate_tokens(text)
+
+
+def test_guard_counts_the_output_limit_that_extra_body_sends():
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json=_reply("x"))
+
+    # 700 tokens at 100 USD per million fit under 1 USD, the 50,000 sent by extra_body do not
+    for extra in ({"max_tokens": 50000}, {"max_completion_tokens": 50000}, {"n": 80}):
+        g = GuardedLLM(_llm(handler, extra_body=extra), CostGuard(1.0, Pricing(0.0, 100.0)))
+        with pytest.raises(BudgetExceeded):
+            g.complete("s", "u", 700)
+    g = GuardedLLM(
+        _llm(handler, extra_body={"max_tokens": None}), CostGuard(1.0, Pricing(0.0, 1.0))
+    )
+    with pytest.raises(BudgetExceeded, match="unbounded"):
+        g.complete("s", "u", 700)
+    assert calls == []
+    free = GuardedLLM(
+        _llm(handler, extra_body={"max_tokens": -1}), CostGuard(1.0, Pricing(0.0, 0.0))
+    )
+    free.complete("s", "u", 700)
+    assert len(calls) == 1
+
+
+def test_guard_charges_the_worst_case_when_the_reply_has_no_usage():
+    import httpx
+
+    body = {"choices": [{"message": {"content": "x"}}]}
+    llm = _llm(lambda r: httpx.Response(200, json=body))
+    g = GuardedLLM(llm, CostGuard(1.0, Pricing(0.0, 1000.0)))  # 0.7 USD per worst-case call
+    res = g.complete("s", "u", 700)
+    assert g.guard.spent == pytest.approx(0.7) and res.usage.output_tokens == 700
+    with pytest.raises(BudgetExceeded):
+        g.complete("s", "u", 700)
+
+
+def _priced(handler, cap=10.0, **kw):
+    return GuardedLLM(_llm(handler, **kw), CostGuard(cap, Pricing(1000.0, 1000.0)))
+
+
+def test_a_reply_without_usage_is_charged_at_its_worst_case():
+    import httpx
+
+    reply = {"choices": [{"message": {"content": "x"}}]}
+    g = _priced(lambda r: httpx.Response(200, json=reply))
+    g.complete("", "x" * 300, 500)  # 100 estimated prompt tokens + 500 = 0.6 USD
+    assert g.guard.spent == pytest.approx(0.6)
+
+
+@pytest.mark.parametrize("failure", ["timeout", "bad shape"])
+def test_a_call_that_may_be_billed_but_fails_is_charged(failure):
+    import httpx
+
+    def handler(request):
+        if failure == "timeout":
+            raise httpx.ReadTimeout("timed out", request=request)
+        return httpx.Response(200, text="not json")
+
+    g = _priced(handler)
+    with pytest.raises((RuntimeError, httpx.ReadTimeout)):
+        g.complete("", "x" * 300, 500)
+    assert g.guard.spent == pytest.approx(0.6)
+
+
+def test_a_refused_or_unsent_call_is_not_charged():
+    import httpx
+
+    def unreachable(request):
+        raise httpx.ConnectError("refused", request=request)
+
+    for handler, error in (
+        (unreachable, httpx.ConnectError),
+        (lambda r: httpx.Response(401, text="no"), RuntimeError),
+    ):
+        g = _priced(handler)
+        with pytest.raises(error):
+            g.complete("", "x" * 300, 500)
+        assert g.guard.spent == 0
+
+
+@pytest.mark.parametrize("key", ["max_tokens", "max_completion_tokens"])
+def test_the_cap_counts_the_output_limit_set_in_extra_body(key):
+    import httpx
+
+    sent = []
+
+    def handler(request):
+        sent.append(request)
+        return httpx.Response(200, json=_reply("x"))
+
+    g = _priced(handler, cap=1.0, extra_body={key: 100_000})
+    with pytest.raises(BudgetExceeded):
+        g.complete("", "hello", 10)
+    assert sent == []
+
+
+@pytest.mark.parametrize(
+    "cap, price", [(float("nan"), 1.0), (1.0, -1.0), (1.0, float("nan")), (1.0, float("inf"))]
+)
+def test_the_guard_refuses_a_cap_or_a_price_that_cannot_cap(cap, price):
+    with pytest.raises(ValueError):
+        CostGuard(cap, Pricing(price, 1.0))
+
+
+def test_error_messages_do_not_carry_the_password_of_the_url():
+    import httpx
+
+    from ragbench.llm import OpenAICompatLLM
+
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(401, text="no")))
+    llm = OpenAICompatLLM("https://bench:S3cretPass@proxy.example/v1", "m", client=client)
+    with pytest.raises(
+        RuntimeError, match="proxy.example/v1/chat/completions answered HTTP 401"
+    ) as e:
+        llm.complete("s", "u", 5)
+    assert "S3cretPass" not in str(e.value)
+
+
+def _capped(handler, max_usd=10.0):
+    llm = _llm(handler, retry_delays=())  # one attempt per call: retries are tested below
+    return GuardedLLM(llm, CostGuard(max_usd, Pricing(1000.0, 1000.0)))
+
+
+def _raises(exc):
+    def handler(request):
+        raise exc("simulated", request=request)
+
+    return handler
+
+
+WORST_OF_HELLO = (2 + 100) * 1000 / 1e6  # "hello" is 2 guard tokens, max_tokens = 100
+
+
+@pytest.mark.parametrize(
+    "failure", ["ReadTimeout", "RemoteProtocolError", "500", "not json", "shape"]
+)
+def test_a_call_that_may_have_been_billed_is_charged_the_worst_case(failure):
+    import httpx
+
+    responses = {"500": (500, "boom"), "not json": (200, "<html>"), "shape": (200, "{}")}
+    if failure in responses:
+        status, text = responses[failure]
+        g = _capped(lambda r: httpx.Response(status, text=text))
+    else:
+        g = _capped(_raises(getattr(httpx, failure)))
+    with pytest.raises((RuntimeError, ValueError, httpx.HTTPError)):
+        g.complete("", "hello", 100)
+    assert g.guard.spent == pytest.approx(WORST_OF_HELLO)
+
+
+@pytest.mark.parametrize("usage", [None, {}, {"prompt_tokens": 12}])
+def test_an_answer_without_usage_is_charged_the_worst_case(usage):
+    import httpx
+
+    body = _reply("x")
+    body["usage"] = usage
+    g = _capped(lambda r: httpx.Response(200, json=body))
+    assert g.complete("", "hello", 100).text == "x"
+    assert g.guard.spent == pytest.approx(WORST_OF_HELLO)
+
+
+@pytest.mark.parametrize("failure", ["400", "429", "ConnectError", "ConnectTimeout"])
+def test_a_refused_request_is_not_charged(failure):
+    import httpx
+
+    from ragbench.llm import LLMError
+
+    if failure.isdigit():
+        g = _capped(lambda r: httpx.Response(int(failure), text="no"))
+        expected = LLMError
+    else:
+        expected = getattr(httpx, failure)
+        g = _capped(_raises(expected))
+    with pytest.raises(expected) as caught:
+        g.complete("", "hello", 100)
+    assert type(caught.value) is expected  # callers and logs see the failure itself
+    assert g.guard.spent == 0.0
+
+
+def test_timeouts_alone_reach_the_cap():
+    import httpx
+
+    sent = []
+
+    def handler(request):
+        sent.append(1)
+        raise httpx.ReadTimeout("simulated", request=request)
+
+    g = _capped(handler, max_usd=WORST_OF_HELLO * 2.5)
+    for _ in range(2):
+        with pytest.raises(httpx.ReadTimeout):
+            g.complete("", "hello", 100)
+    with pytest.raises(BudgetExceeded):
+        g.complete("", "hello", 100)
+    assert len(sent) == 2
+
+
+PER_KTOKEN = Pricing(1000.0, 1000.0)  # 1 USD per 1000 tokens
+PROMPT = "x" * 300  # 100 tokens for the guard: with max_tokens=500 the worst case is 0.6 USD
+
+
+@pytest.mark.parametrize("field", ["max_tokens", "max_completion_tokens"])
+def test_guard_counts_a_larger_output_limit_set_in_extra_body(field):
+    import httpx
+
+    sent = []
+
+    def handler(request):
+        sent.append(request)
+        return httpx.Response(200, json=_reply("x"))
+
+    g = GuardedLLM(_llm(handler, extra_body={field: 20000}), CostGuard(1.0, PER_KTOKEN))
+    with pytest.raises(BudgetExceeded):
+        g.complete("", PROMPT, 500)
+    assert sent == []
+
+
+def test_guard_charges_the_worst_case_when_the_call_raises():
+    import httpx
+
+    def handler(request):
+        raise httpx.ReadTimeout("slow", request=request)
+
+    g = GuardedLLM(_llm(handler), CostGuard(1.0, PER_KTOKEN))
+    with pytest.raises(httpx.ReadTimeout):
+        g.complete("", PROMPT, 500)
+    assert g.guard.spent == pytest.approx(0.6)
+    with pytest.raises(BudgetExceeded):
+        g.complete("", PROMPT, 500)
+
+
+def test_guard_charges_the_worst_case_when_no_usage_is_reported():
+    import httpx
+
+    body = {"choices": [{"message": {"content": "x"}}]}
+    g = GuardedLLM(_llm(lambda r: httpx.Response(200, json=body)), CostGuard(1.0, PER_KTOKEN))
+    g.complete("", PROMPT, 500)
+    assert g.guard.spent == pytest.approx(0.6) and g.last_cost == pytest.approx(0.6)
+
+
+def _scripted(*steps):
+    """A server that plays `steps` (status codes or httpx error names), then repeats the last one."""
+    import httpx
+
+    seen = []
+
+    def handler(request):
+        step = steps[min(len(seen), len(steps) - 1)]
+        seen.append(step)
+        if isinstance(step, str):
+            raise getattr(httpx, step)("boom", request=request)
+        return httpx.Response(step, json=_reply("ok") if step == 200 else {})
+
+    return handler, seen
+
+
+@pytest.mark.parametrize("first", [429, 503, "ConnectError", "ConnectTimeout"])
+def test_a_transient_failure_is_retried(first):
+    handler, seen = _scripted(first, 200)
+    assert _llm(handler).complete("s", "u", 5).text == "ok"
+    assert seen == [first, 200]
+
+
+def test_retries_are_bounded_and_wait_between_attempts(monkeypatch):
+    slept = []
+    monkeypatch.setattr("ragbench.llm.time.sleep", slept.append)
+    handler, seen = _scripted(503)
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        _llm(handler, retry_delays=(1, 3)).complete("s", "u", 5)
+    assert len(seen) == 3 and slept == [1, 3]
+
+
+@pytest.mark.parametrize("failure", [400, "ReadTimeout"])
+def test_a_client_error_or_a_read_timeout_is_not_retried(failure):
+    import httpx
+
+    handler, seen = _scripted(failure)
+    with pytest.raises((RuntimeError, httpx.ReadTimeout)):
+        _llm(handler).complete("s", "u", 5)
+    assert seen == [failure]
+
+
+@pytest.mark.parametrize("second, spent", [(200, 0.6 + 0.017), (503, 1.8)])
+def test_each_retried_server_error_counts_against_the_cap(second, spent):
+    handler, seen = _scripted(503, second)
+    g = GuardedLLM(_llm(handler), CostGuard(10.0, PER_KTOKEN))
+    if second == 200:
+        g.complete("", PROMPT, 500)
+        assert g.last_cost == pytest.approx(g.guard.spent)
+    else:
+        with pytest.raises(RuntimeError, match="HTTP 503"):
+            g.complete("", PROMPT, 500)
+    assert g.guard.spent == pytest.approx(spent)
+
+
+def test_the_cap_stops_the_retries_of_a_server_error():
+    handler, seen = _scripted(503)
+    g = GuardedLLM(_llm(handler), CostGuard(1.0, PER_KTOKEN))  # one worst case of 0.6 fits, not two
+    with pytest.raises(BudgetExceeded):
+        g.complete("", PROMPT, 500)
+    assert seen == [503] and g.guard.spent == pytest.approx(0.6)
+
+
+@pytest.mark.parametrize(
+    "extra", [{"max_tokens": 20000}, {"max_completion_tokens": 20000}, {"n": 40}]
+)
+def test_guard_counts_the_output_limit_that_extra_body_really_sends(extra):
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json=_reply("x"))
+
+    # 700 output tokens at 10 USD per million is 0.007 USD, under the cap; 20000 is not.
+    g = GuardedLLM(_llm(handler, extra_body=extra), CostGuard(0.02, Pricing(10.0, 10.0)))
+    with pytest.raises(BudgetExceeded):
+        g.complete("s", "u", 700)
+    assert calls == []
+
+
+def test_guard_charges_the_worst_case_when_the_response_has_no_usage():
+    import httpx
+
+    reply = {"choices": [{"message": {"content": "x"}}]}
+    g = GuardedLLM(
+        _llm(lambda r: httpx.Response(200, json=reply)), CostGuard(10.0, Pricing(1000.0, 1000.0))
+    )
+    g.complete("", "x" * 300, 100)  # 100 prompt tokens estimated + 100 of output
+    assert g.guard.spent == pytest.approx(0.2)
+    assert g.last_cost == pytest.approx(0.2)
+
+
+def test_guard_charges_the_worst_case_when_the_request_times_out():
+    import httpx
+
+    def handler(request):
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    g = GuardedLLM(_llm(handler), CostGuard(10.0, Pricing(1000.0, 1000.0)))
+    with pytest.raises(httpx.ReadTimeout, match="timed out"):
+        g.complete("", "x" * 300, 100)
+    assert g.guard.spent == pytest.approx(0.2)

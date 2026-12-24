@@ -1,8 +1,14 @@
 """Unit tests with moto (in-process mock). They exercise the code paths, not the emulator and not
 real AWS; `tests/integration` runs the same operations against Floci after `terraform apply`."""
 
+import hashlib
+import io
 import json
+import socket
+import threading
+import time
 from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import numpy as np
@@ -159,6 +165,9 @@ def test_embed_tasks_are_consumed_and_shards_land_in_s3(cfg, cloud, data_dir, tm
         body = cloud["s3"].get_object(Bucket=cfg.corpus_bucket, Key=key)["Body"].read()
         (tmp_path / f"s{i}.npy").write_bytes(body)
         rows += np.load(tmp_path / f"s{i}.npy").shape[0]
+        side = cloud["s3"].get_object(Bucket=cfg.corpus_bucket, Key=key[:-4] + ".json")
+        sha = json.loads(side["Body"].read())["passages_sha256"]
+        assert sha == hashlib.sha256((data / "processed/passages.jsonl").read_bytes()).hexdigest()
     assert rows == sum(1 for _ in (data / "processed/passages.jsonl").open())
 
 
@@ -195,6 +204,56 @@ def test_a_failed_task_is_not_deleted(cfg, cloud):
     assert stats == {"done": 0, "failed": 1}
     d = aws.queue_depths(cfg, sqs=sqs)
     assert d["queue"]["visible"] + d["queue"]["in_flight"] == 1  # still there, delayed
+
+
+def test_a_long_task_is_not_delivered_to_a_second_worker(cfg, cloud):
+    sqs = cloud["sqs"]
+    url = aws.queue_url(cfg, sqs=sqs)
+    sqs.set_queue_attributes(QueueUrl=url, Attributes={"VisibilityTimeout": "2"})
+    sqs.send_message(QueueUrl=url, MessageBody=json.dumps(aws.embed_task("p", 0, 1, "hash")))
+    redelivered = []
+
+    def slow(_task):
+        time.sleep(3)  # longer than the visibility timeout
+        redelivered.extend(sqs.receive_message(QueueUrl=url).get("Messages", []))
+
+    stats = aws.run_worker(
+        cfg, slow, sqs=sqs, wait_s=0, visibility_s=2, max_tasks=1, log=lambda _m: None
+    )
+    assert redelivered == []
+    assert stats == {"done": 1, "failed": 0}
+
+
+class Stale:
+    """An SQS client whose receipt handle has expired: every write on the message is refused."""
+
+    def __init__(self, sqs):
+        self.sqs = sqs
+
+    def __getattr__(self, name):
+        return getattr(self.sqs, name)
+
+    def _refuse(self, **_kw):
+        raise RuntimeError("ReceiptHandleIsInvalid")
+
+    delete_message = change_message_visibility = _refuse
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_stale_receipt_handle_does_not_stop_the_worker(cfg, cloud, fails):
+    sqs = cloud["sqs"]
+    url = aws.queue_url(cfg, sqs=sqs)
+    for i in range(2):
+        sqs.send_message(QueueUrl=url, MessageBody=json.dumps(aws.embed_task("p", i, 2, "hash")))
+
+    def handler(_task):
+        if fails:
+            raise ValueError("boom")
+
+    logs: list[str] = []
+    stats = aws.run_worker(cfg, handler, sqs=Stale(sqs), wait_s=0, max_tasks=2, log=logs.append)
+    assert stats == ({"done": 0, "failed": 2} if fails else {"done": 2, "failed": 0})
+    assert any("ReceiptHandleIsInvalid" in line for line in logs)
 
 
 def test_parse_task_requires_version_and_name():
@@ -254,6 +313,17 @@ def test_dynamo_mirror_swallows_and_counts_errors(cfg, capsys):
     assert capsys.readouterr().err.count("request log to DynamoDB failed") == 1
 
 
+def test_a_hung_emulator_holds_a_log_write_for_seconds_not_minutes():
+    """A listening socket that never replies: the request that is being logged waits for this."""
+    with socket.create_server(("127.0.0.1", 0)) as hung:
+        url = f"http://127.0.0.1:{hung.getsockname()[1]}"
+        mirror = aws.DynamoRequestLog(aws.AwsConfig.from_env({"AWS_ENDPOINT_URL": url}))
+        t0 = time.perf_counter()
+        mirror.write({"request_id": "x"})
+    assert mirror.failures == 1
+    assert time.perf_counter() - t0 < 10
+
+
 # ---------------------------------------------------------------- Secrets and status
 
 
@@ -296,3 +366,69 @@ def test_check_reports_every_resource(cfg, cloud):
     cloud["s3"].delete_bucket(Bucket=cfg.reports_bucket)
     r = aws.check(cfg, clients=cloud)
     assert r["ok"] is False and r["reports_bucket"] is not True
+
+
+class OneManifest:
+    """An S3 double whose every data object is b"x" and whose manifest names `name`."""
+
+    def __init__(self, name):
+        entry = {"sha256": aws.sha256_bytes(b"x"), "bytes": 1}
+        self.manifest = json.dumps({"files": {name: entry}}).encode()
+
+    def get_object(self, Bucket, Key):
+        return {"Body": io.BytesIO(self.manifest if Key.endswith("/manifest.json") else b"x")}
+
+
+@pytest.mark.parametrize("name", ["../escaped", "sub/../../escaped", "ABSOLUTE"])
+def test_pull_writes_nothing_for_a_manifest_name_that_is_not_a_snapshot_file(cfg, tmp_path, name):
+    name = str(tmp_path / "escaped") if name == "ABSOLUTE" else name
+    dest = tmp_path / "dest"
+    with pytest.raises(ValueError, match="unexpected files"):
+        aws.pull_snapshot(cfg, "snapshots/0123456789ab", dest, s3=OneManifest(name))
+    assert not dest.exists() and not (tmp_path / "escaped").exists()
+
+
+@pytest.mark.parametrize("prefix", ["..", "snapshots/../..", "snapshots/0123456789ab/.."])
+def test_pull_and_worker_refuse_a_prefix_that_is_not_a_snapshot(cfg, tmp_path, prefix):
+    s3 = OneManifest("passages.jsonl")
+    with pytest.raises(ValueError, match="not a snapshot prefix"):
+        aws.pull_snapshot(cfg, prefix, tmp_path / "dest", s3=s3)
+    handle = aws.make_embed_handler(cfg, tmp_path / "work", {"hash": HashEmbedder}, s3=s3)
+    with pytest.raises(ValueError, match="not a snapshot prefix"):
+        handle(aws.embed_task(prefix, 0, 1, "hash"))
+    assert not (tmp_path / "dest").exists() and not (tmp_path / "work").exists()
+
+
+def test_an_http_proxy_in_the_environment_does_not_receive_emulator_requests(monkeypatch):
+    received = []
+
+    def serve(name):
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                received.append(name)
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return server, f"http://127.0.0.1:{server.server_port}"
+
+    (emulator, endpoint), (proxy, proxy_url) = serve("emulator"), serve("proxy")
+    for var in ("NO_PROXY", "no_proxy", "HTTPS_PROXY", "https_proxy"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("HTTP_PROXY", proxy_url)
+    monkeypatch.setenv("http_proxy", proxy_url)
+    try:
+        cfg = aws.AwsConfig.from_env({"AWS_ENDPOINT_URL": endpoint})
+        aws.client(cfg, "dynamodb").put_item(TableName="t", Item={"request_id": {"S": "r"}})
+    finally:
+        for server in (emulator, proxy):
+            server.shutdown()
+            server.server_close()
+    assert received == ["emulator"]

@@ -2,22 +2,32 @@
 
 One database connection and one embedding model are shared by all requests and used under a
 lock, so requests are served one at a time. That is enough for a demo and keeps the code simple;
-it is not a throughput design.
+it is not a throughput design. A connection that was lost (the database restarted) is replaced
+before the next request that needs it; the request that discovers the loss answers 503.
 """
 
 from __future__ import annotations
 
+import logging
 import threading
+from collections.abc import Callable
 
+import psycopg
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from . import __version__
 from .answer import AskConfig, ask, hit_to_passage
-from .llm import LLM, BudgetExceeded
-from .obslog import StructuredLog
-from .retrieve import MODES, NoEmbedder, Retriever
+from .llm import LLM, BudgetExceeded, provider_errors
+from .obslog import StructuredLog, question_fingerprint
+from .retrieve import MODES, NoBM25, NoEmbedder, NoReranker, Retriever
 
-NO_EMBEDDER_MESSAGE = "this deployment has no embedding model: only mode=lexical is available"
+NO_EMBEDDER_MESSAGE = (
+    "this deployment has no embedding model: only mode=lexical and mode=bm25 are available"
+)
+NO_RERANKER_MESSAGE = "this deployment has no reranker: the *-rerank modes are not available"
+LLM_FAILED_MESSAGE = "the model server failed to answer"
 
 
 class AskRequest(BaseModel):
@@ -29,15 +39,27 @@ def create_app(
     llm: LLM,
     cfg: AskConfig | None = None,
     sink: StructuredLog | None = None,
+    connect: Callable[[], psycopg.Connection] | None = None,
 ) -> FastAPI:
     cfg = cfg or AskConfig()
     lock = threading.Lock()
-    app = FastAPI(title="ragbench", version="0.0.1")
+    app = FastAPI(title="ragbench", version=__version__)
+
+    def reconnect_if_lost() -> None:
+        """Call with the lock held. psycopg marks a connection closed once it has failed."""
+        if connect and retriever.conn.closed:
+            retriever.conn = connect()
+
+    @app.exception_handler(psycopg.OperationalError)
+    def database_error(request, exc):
+        detail = f"database unavailable: {type(exc).__name__}"
+        return JSONResponse({"detail": detail}, status_code=503)
 
     @app.get("/healthz")
     def healthz():
         try:
             with lock:
+                reconnect_if_lost()
                 (n,) = retriever.conn.execute("SELECT count(*) FROM passages").fetchone()
         except Exception as e:
             raise HTTPException(
@@ -56,17 +78,32 @@ def create_app(
         if mode not in MODES:
             raise HTTPException(status_code=422, detail=f"mode must be one of {list(MODES)}")
         log = sink.request("search") if sink else None
+        if log:
+            log.set(**question_fingerprint(q), mode=mode)
+            if sink.log_text:
+                log.set(question=q)
         try:
             with lock:
+                reconnect_if_lost()
                 if log:
                     with log.step("retrieve", mode=mode):
                         hits = retriever.search(q, mode, limit=limit)
-                    log.set(mode=mode, n_hits=len(hits))
-                    log.close()
+                    log.set(n_hits=len(hits))
                 else:
                     hits = retriever.search(q, mode, limit=limit)
-        except NoEmbedder as e:
-            raise HTTPException(status_code=503, detail=NO_EMBEDDER_MESSAGE) from e
+        except Exception as e:
+            if log:
+                log.set(error=type(e).__name__)
+            if isinstance(e, NoEmbedder):
+                raise HTTPException(status_code=503, detail=NO_EMBEDDER_MESSAGE) from e
+            if isinstance(e, NoBM25):
+                raise HTTPException(status_code=503, detail=str(e)) from e
+            if isinstance(e, NoReranker):
+                raise HTTPException(status_code=503, detail=NO_RERANKER_MESSAGE) from e
+            raise
+        finally:
+            if log:
+                log.close()
         return {
             "mode": mode,
             "results": [
@@ -78,11 +115,21 @@ def create_app(
     def ask_route(body: AskRequest):
         try:
             with lock:
+                reconnect_if_lost()
                 a = ask(body.question, retriever, llm, cfg, sink)
         except BudgetExceeded as e:
             raise HTTPException(status_code=429, detail=str(e)) from e
         except NoEmbedder as e:
             raise HTTPException(status_code=503, detail=NO_EMBEDDER_MESSAGE) from e
+        except NoBM25 as e:
+            raise HTTPException(status_code=503, detail=str(e)) from e
+        except NoReranker as e:
+            raise HTTPException(status_code=503, detail=NO_RERANKER_MESSAGE) from e
+        except provider_errors() as e:
+            # names the server and may quote its reply: for the operator, not the client
+            server = getattr(e, "llm_url", llm.name)
+            logging.getLogger(__name__).error("%s: %s: %s", server, type(e).__name__, e)
+            raise HTTPException(status_code=502, detail=LLM_FAILED_MESSAGE) from e
         return a.to_json()
 
     return app

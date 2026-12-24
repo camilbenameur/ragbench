@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import statistics
 import sys
 import time
 from collections import Counter
+from collections.abc import Iterable
+from contextlib import nullcontext
 from pathlib import Path
 
 from . import embed as embed_mod
 from . import fetch as fetch_mod
 from . import questions as qmod
+from . import rerank as rerank_mod
+from . import retrieve as retrieve_mod
 from .chunk import chunk_all
 from .parse import load_articles
 
@@ -20,6 +25,13 @@ DEFAULT_LOCK = Path("corpus.lock.json")
 DEFAULT_DATA = Path("data")
 DEFAULT_QUESTIONS = Path("evals/questions.jsonl")
 DEFAULT_RESULTS = Path("evals/results")
+
+
+def positive_int(text: str) -> int:
+    n = int(text)
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {n}")
+    return n
 
 
 def corpus_stats(articles, passages) -> dict:
@@ -54,20 +66,20 @@ def cmd_parse(args) -> int:
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 2
-    lock = json.loads(args.lock.read_text())
+    lock = json.loads(args.lock.read_text(encoding="utf-8"))
     articles = load_articles(args.data, lock)
     passages = chunk_all(articles, max_tokens=args.max_tokens)
     out = args.data / "processed"
     out.mkdir(parents=True, exist_ok=True)
-    with (out / "articles.jsonl").open("w") as f:
+    with (out / "articles.jsonl").open("w", encoding="utf-8") as f:
         for a in articles:
             f.write(json.dumps(a.to_json(), ensure_ascii=False) + "\n")
-    with (out / "passages.jsonl").open("w") as f:
+    with (out / "passages.jsonl").open("w", encoding="utf-8") as f:
         for p in passages:
             f.write(json.dumps(p.to_json(), ensure_ascii=False) + "\n")
     stats = corpus_stats(articles, passages)
     stats["max_tokens"] = args.max_tokens
-    (out / "stats.json").write_text(json.dumps(stats, indent=2) + "\n")
+    (out / "stats.json").write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(stats, indent=2))
     return 0
 
@@ -91,34 +103,69 @@ def cmd_embed(args) -> int:
     t0 = time.perf_counter()
     out = embed_mod.embed_shard(_passages_path(args), _cache_dir(args), i, n, embedder)
     print(f"shard {i + 1}/{n} -> {out} in {time.perf_counter() - t0:.0f}s")
+    passages = embed_mod.load_passages(_passages_path(args))
+    lo, hi = embed_mod.shard_bounds(len(passages), i, n)
+    cut = embedder.count_cut([p["embed_text"] for p in passages[lo:hi]])
+    if cut:
+        print(
+            f"warning: {cut} of {hi - lo} passages exceed {embedder.max_length} tokens; "
+            "their end is not in the vector",
+            file=sys.stderr,
+        )
+    if n == 1:
+        out = embed_mod.merge_shards(_passages_path(args), _cache_dir(args), n)
+        print(f"merged 1 shard into {out}")
     return 0
 
 
 def cmd_index(args) -> int:
     from . import db
 
+    if args.bm25_only:
+        conn = db.connect(args.data)
+        if conn.execute("SELECT to_regclass('passages')").fetchone()[0] is None:
+            print("no `passages` table here: run `ragbench index` first", file=sys.stderr)
+            return 1
+        db.build_bm25(conn)
+        print("rebuilt the BM25 tables from the indexed passages")
+        return 0
     passages = embed_mod.load_passages(_passages_path(args))
     emb = embed_mod.load_cache(_passages_path(args), _cache_dir(args))
     conn = db.connect(args.data)
     t0 = time.perf_counter()
-    db.build_index(conn, passages, emb)
+    db.build_index(conn, passages, emb, embed_mod.cache_provenance(_cache_dir(args)))
     print(f"indexed {len(passages)} passages in {time.perf_counter() - t0:.0f}s")
     return 0
 
 
-def _retriever(args, need_embedder: bool = True):
-    need_embedder = need_embedder and not getattr(args, "lexical_only", False)
+def _retriever(args, modes: Iterable[str] = ("hybrid",)):
+    """A retriever holding only the models that `modes` need (`hybrid` is what `ask` uses)."""
     from . import db
-    from .retrieve import Retriever
 
-    emb = None
-    if need_embedder:
+    specs = [retrieve_mod.mode_spec(m) for m in modes]
+    emb = reranker = None
+    if any("vector" in s.rankers for s in specs):
         emb = (
             embed_mod.HashEmbedder()
             if args.fake_embedder
             else embed_mod.E5Embedder(threads=args.threads)
         )
-    return Retriever(db.connect(args.data), emb, rrf_k=args.rrf_k)
+    if any(s.rerank for s in specs):
+        reranker = (
+            rerank_mod.OverlapReranker()
+            if args.fake_embedder
+            else rerank_mod.CrossEncoderReranker(threads=args.threads)
+        )
+    return retrieve_mod.Retriever(
+        db.connect(args.data),
+        emb,
+        rrf_k=args.rrf_k,
+        candidates=args.candidates,
+        bm25_k1=args.bm25_k1,
+        bm25_b=args.bm25_b,
+        reranker=reranker,
+        rerank_depth=args.rerank_depth,
+    )
 
 
 def _print_hits(hits, n: int = 10) -> None:
@@ -130,7 +177,7 @@ def _print_hits(hits, n: int = 10) -> None:
 
 
 def cmd_search(args) -> int:
-    r = _retriever(args, need_embedder=args.mode != "lexical")
+    r = _retriever(args, [args.mode])
     _print_hits(r.search(" ".join(args.words), args.mode, limit=args.limit), args.limit)
     return 0
 
@@ -151,7 +198,7 @@ def cmd_questions(args) -> int:
     if args.qcmd == "check":
         ids = {
             json.loads(line)["article_id"]
-            for line in (args.data / "processed" / "passages.jsonl").open()
+            for line in (args.data / "processed" / "passages.jsonl").open(encoding="utf-8")
         }
         qs = qmod.load(args.file, ids)
         print(f"{args.file}: {len(qs)} questions OK")
@@ -205,10 +252,25 @@ def cmd_questions(args) -> int:
     return 2
 
 
+def _index_mismatch(built: dict, passages_path: Path, embedder) -> str | None:
+    """Why an index with this provenance cannot be scored with these passages and this model."""
+    if built["passages_sha256"] != embed_mod.file_sha256(passages_path):
+        return f"the index was not built from {passages_path}; run `ragbench index`"
+    if embedder is None:  # lexical only: the vectors are not read
+        return None
+    if built["model"] != embedder.name:
+        return f"the index holds vectors of {built['model']}, not of {embedder.name}"
+    revision = getattr(embedder, "revision", None)
+    if built["revision"] and revision and built["revision"] != revision:
+        return f"the index holds vectors of revision {built['revision']}, not of {revision}"
+    return None
+
+
 def cmd_eval(args) -> int:
+    from . import db
     from . import evaluate as ev
 
-    ids = {json.loads(line)["article_id"] for line in _passages_path(args).open()}
+    ids = {json.loads(line)["article_id"] for line in _passages_path(args).open(encoding="utf-8")}
     qs = qmod.load(args.questions, ids)
     if args.split:
         qs = [q for q in qs if q.split == args.split]
@@ -216,19 +278,34 @@ def cmd_eval(args) -> int:
         print("no question to evaluate", file=sys.stderr)
         return 1
     modes = args.modes.split(",")
-    r = _retriever(args, need_embedder=any(m != "lexical" for m in modes))
+    r = _retriever(args, modes)
+    built = db.index_provenance(r.conn)
+    if built is None:
+        print("warning: the index records no provenance; run `ragbench index`", file=sys.stderr)
+    elif problem := _index_mismatch(built, _passages_path(args), r.embedder):
+        print(problem, file=sys.stderr)
+        return 1
+    elif r.embedder and not built["revision"]:
+        print("warning: the index records no model revision", file=sys.stderr)
     per_mode = {m: ev.run_mode(r, qs, m) for m in modes}
-    lock = json.loads(args.lock.read_text()) if args.lock.exists() else {}
+    lock = json.loads(args.lock.read_text(encoding="utf-8")) if args.lock.exists() else {}
     corpus = ", ".join(f"{e['package']}@{e['version']}" for e in lock.get("sources", [])) or "n/a"
     meta = {
         "embedding_model": r.embedder.name if r.embedder else "n/a",
         "embedding_revision": getattr(r.embedder, "revision", None),
         "rrf_k": args.rrf_k,
         "candidates": r.candidates,
+        "bm25_k1": r.bm25_k1,
+        "bm25_b": r.bm25_b,
+        "reranker": r.reranker.name if r.reranker else None,
+        "reranker_revision": getattr(r.reranker, "revision", None),
+        "rerank_depth": r.rerank_depth if r.reranker else None,
         "corpus": corpus,
+        "index": built,
         "questions_file": str(args.questions),
         "split_filter": args.split,
         "machine": ev.machine_info(),
+        "database": ev.database_info(r.conn),
     }
     report = ev.build_report(qs, per_mode, meta, n_boot=args.bootstrap)
     j, m = ev.write_report(report, args.out, args.tag)
@@ -236,6 +313,18 @@ def cmd_eval(args) -> int:
     print(f"wrote {j} and {m}")
     _upload_reports(args, j, m)
     return 0
+
+
+def _uncountable_limits(extra: dict) -> list[str]:
+    """Output limits in `--extra-body` from which the spending cap cannot bound a call."""
+    keys = ("max_tokens", "max_completion_tokens", "n")
+    bad = [
+        k for k in keys if extra.get(k) is not None and not (type(extra[k]) is int and extra[k] > 0)
+    ]
+    # A null max_tokens lifts the limit, unless max_completion_tokens sets one.
+    if extra.get("max_tokens", 0) is None and extra.get("max_completion_tokens") is None:
+        bad.append("max_tokens")
+    return bad
 
 
 def _make_llm(args):
@@ -249,11 +338,15 @@ def _make_llm(args):
     if missing:
         raise SystemExit(f"--provider openai-compat needs {' and '.join(missing)}")
     pricing = Pricing(args.price_in, args.price_out)
-    if (pricing.input_per_mtok or pricing.output_per_mtok) and (
-        args.max_usd is None or not args.accept_paid_calls
-    ):
+    priced = bool(pricing.input_per_mtok or pricing.output_per_mtok)
+    if priced and (args.max_usd is None or not args.accept_paid_calls):
         raise SystemExit(
             "non-zero prices mean paid calls: pass --accept-paid-calls and a hard cap --max-usd"
+        )
+    if not priced and (args.max_usd is not None or args.accept_paid_calls):
+        raise SystemExit(
+            "--max-usd and --accept-paid-calls need --price-in or --price-out: "
+            "without a price the cap never applies"
         )
     try:
         extra = json.loads(args.extra_body) if args.extra_body else {}
@@ -261,6 +354,11 @@ def _make_llm(args):
         raise SystemExit(f"--extra-body is not valid JSON: {e}") from e
     if not isinstance(extra, dict):
         raise SystemExit("--extra-body must be a JSON object")
+    if args.max_usd is not None and (bad := _uncountable_limits(extra)):
+        raise SystemExit(
+            f"--max-usd cannot bound a call: give {', '.join(bad)} in --extra-body as a "
+            "positive whole number, or leave it out"
+        )
     key = None
     if args.key_from_secrets_manager:
         from . import aws
@@ -278,13 +376,29 @@ def _make_llm(args):
     return GuardedLLM(inner, CostGuard(cap, pricing)), pricing
 
 
+SECRET_BODY_KEYS = {"api_key", "authorization"}  # exact names: `max_tokens` is not a secret
+
+
+def _redact(value):
+    if isinstance(value, dict):
+        return {
+            k: "[redacted]" if k.lower() in SECRET_BODY_KEYS else _redact(v)
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact(v) for v in value]
+    return value
+
+
 def generation_settings(args) -> dict:
     """How the answers were produced, to be stored with them. Never includes a key."""
+    from .llm import public_url
+
     return {
         "provider": args.provider,
-        "base_url": args.base_url if args.provider != "stub" else None,
+        "base_url": public_url(args.base_url) if args.provider != "stub" else None,
         "model": args.model if args.provider != "stub" else None,
-        "extra_body": json.loads(args.extra_body) if args.extra_body else None,
+        "extra_body": _redact(json.loads(args.extra_body)) if args.extra_body else None,
         "passages": args.passages,
         "min_evidence": args.min_evidence,
         "price_in": args.price_in,
@@ -325,16 +439,16 @@ def cmd_retrieve(args) -> int:
     """Retrieval only: write the passages and the evidence score of each question to a JSONL file."""
     from .answer import hit_to_passage, retrieve_with_evidence
 
-    ids = {json.loads(line)["article_id"] for line in _passages_path(args).open()}
+    ids = {json.loads(line)["article_id"] for line in _passages_path(args).open(encoding="utf-8")}
     qs = qmod.load(args.questions, ids)
     if args.split:
         qs = [q for q in qs if q.split == args.split]
     if not qs:
         print("no question to retrieve for", file=sys.stderr)
         return 1
-    r = _retriever(args)
+    r = _retriever(args, [args.mode, "vector"])  # the evidence score needs the vector side
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open("w") as f:
+    with args.out.open("w", encoding="utf-8") as f:
         for q in qs:
             hits, evidence = retrieve_with_evidence(r, q.question, args.passages, args.mode)
             rec = {
@@ -357,28 +471,40 @@ def cmd_answer(args) -> int:
     """Generation only, from contexts written by `retrieve`: gate, model, citation check."""
     from .answer import AskConfig, answer_from_context
     from .answer_eval import answer_fields
-    from .obslog import RequestLog
+    from .obslog import RequestLog, question_fingerprint
 
-    contexts = [json.loads(line) for line in args.contexts.open() if line.strip()]
+    contexts = [json.loads(line) for line in args.contexts.open(encoding="utf-8") if line.strip()]
     if not contexts:
         print("no context to answer", file=sys.stderr)
         return 1
     llm, pricing = _make_llm(args)
     cfg = AskConfig(n_passages=args.passages, min_evidence=args.min_evidence, pricing=pricing)
+    generation = generation_settings(args)
+    # `retrieve` may have written fewer passages than asked: record what can have been sent
+    held = max(len(c["passages"]) for c in contexts)
+    if held < args.passages:
+        print(
+            f"warning: --passages {args.passages} but no context holds more than {held};"
+            f" recording passages={held}",
+            file=sys.stderr,
+        )
+        generation["passages"] = held
     sink = _sink(args)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     counts: Counter = Counter()
-    with args.out.open("w") as f:
+    with args.out.open("w", encoding="utf-8") as f:
         for c in contexts:
             log = RequestLog(sink, "answer")
-            log.set(llm=llm.name)
+            log.set(**question_fingerprint(c["question"]), llm=llm.name)
+            if sink and sink.log_text:
+                log.set(question=c["question"])
             a = answer_from_context(
                 c["question"], c["passages"][: args.passages], c["evidence_score"], llm, cfg, log
             )
             a.request_id = log.request_id
             log.set(status=a.status, evidence_score=a.evidence_score)
             log.close()
-            rec = {**c, **answer_fields(a, llm.name), "generation": generation_settings(args)}
+            rec = {**c, **answer_fields(a, llm.name), "generation": generation}
             rec.update(status=a.status, answer=a.answer, citations=a.citations, problems=a.problems)
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             counts[a.status] += 1
@@ -404,12 +530,45 @@ def cmd_ask(args) -> int:
 
 def cmd_answer_eval(args) -> int:
     from . import answer_eval as ae
+    from .answer import DEFAULT_MIN_EVIDENCE
 
     if args.recorded:
+        if args.record:
+            print("--record is for live runs, it cannot be used with --recorded", file=sys.stderr)
+            return 2
         records = ae.read_records(args.recorded)
+        if args.split:
+            records = [r for r in records if r["split"] == args.split]
+        if not records:
+            print("no question to evaluate", file=sys.stderr)
+            return 1
         meta = {"source": f"recorded: {args.recorded}"}
+        # the gate each record was made with; records without settings used the default
+        gates = {
+            (r.get("generation") or {}).get("min_evidence", DEFAULT_MIN_EVIDENCE) for r in records
+        }
+        if args.min_evidence is not None:
+            settings = [r.get("generation") or {} for r in records]
+            recorded = {g["min_evidence"] for g in settings if "min_evidence" in g}
+            meta["gate_override"] = (
+                f"--min-evidence {args.min_evidence} at replay (recorded with: "
+                f"{', '.join(map(str, sorted(recorded))) or 'not recorded'})"
+            )
+        elif len(gates) > 1:
+            print(
+                f"records were made with different gates ({', '.join(map(str, sorted(gates)))}):"
+                " pass --min-evidence",
+                file=sys.stderr,
+            )
+            return 2
+        else:
+            args.min_evidence = gates.pop()
     else:
-        ids = {json.loads(line)["article_id"] for line in _passages_path(args).open()}
+        if args.min_evidence is None:
+            args.min_evidence = DEFAULT_MIN_EVIDENCE
+        ids = {
+            json.loads(line)["article_id"] for line in _passages_path(args).open(encoding="utf-8")
+        }
         qs = qmod.load(args.questions, ids)
         if args.split:
             qs = [q for q in qs if q.split == args.split]
@@ -418,12 +577,12 @@ def cmd_answer_eval(args) -> int:
             return 1
         llm, pricing = _make_llm(args)
         r = _retriever(args)
-        records = ae.run_live(
-            qs, r, llm, _ask_config(args, pricing), _sink(args), generation_settings(args)
-        )
+        with ae.recording(args.record) if args.record else nullcontext() as add:
+            records = ae.run_live(
+                qs, r, llm, _ask_config(args, pricing), _sink(args), generation_settings(args), add
+            )
         meta = {"source": f"live: {args.questions}"}
         if args.record:
-            ae.write_records(records, args.record)
             print(f"wrote {args.record}")
     report = ae.build_report(records, args.min_evidence, meta)
     j, m = ae.write_report(report, args.out, args.tag)
@@ -433,13 +592,30 @@ def cmd_answer_eval(args) -> int:
     return 0
 
 
+def _drop_query_string(record: logging.LogRecord) -> bool:
+    """Filter for uvicorn's access log: the query string of `/search?q=...` is the question."""
+    client, method, path, *rest = record.args
+    record.args = (client, method, path.partition("?")[0], *rest)
+    return True
+
+
 def cmd_serve(args) -> int:
     import uvicorn
 
+    from . import db
     from .api import create_app
 
     llm, pricing = _make_llm(args)
-    app = create_app(_retriever(args), llm, _ask_config(args, pricing), _sink(args))
+    modes = ["lexical"] if args.lexical_only else ["hybrid"]
+    app = create_app(
+        _retriever(args, modes),
+        llm,
+        _ask_config(args, pricing),
+        _sink(args),
+        connect=lambda: db.connect(args.data),
+    )
+    if not args.log_text:
+        logging.getLogger("uvicorn.access").addFilter(_drop_query_string)
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
@@ -510,10 +686,32 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--max-tokens", type=int, default=400)
     q.set_defaults(func=cmd_parse)
 
-    def retrieval_opts(sp):
-        sp.add_argument("--rrf-k", type=int, default=60)
+    def retrieval_opts(sp, bm25=True, rerank=True):
+        """Options of the retriever. A command only offers those that one of its modes can use."""
+        sp.add_argument("--rrf-k", type=int, default=retrieve_mod.DEFAULT_RRF_K)
+        if bm25:
+            sp.add_argument("--bm25-k1", type=float, default=retrieve_mod.DEFAULT_BM25_K1)
+            sp.add_argument("--bm25-b", type=float, default=retrieve_mod.DEFAULT_BM25_B)
+        sp.add_argument(
+            "--candidates",
+            type=positive_int,
+            default=retrieve_mod.DEFAULT_CANDIDATES,
+            help="passages taken from each first-stage ranker",
+        )
+        if rerank:
+            sp.add_argument(
+                "--rerank-depth",
+                type=positive_int,
+                default=retrieve_mod.DEFAULT_RERANK_DEPTH,
+                help="passages read by the cross-encoder in the *-rerank modes",
+            )
         sp.add_argument("--threads", type=int, default=None)
         sp.add_argument("--fake-embedder", action="store_true", help=argparse.SUPPRESS)
+        sp.set_defaults(
+            bm25_k1=retrieve_mod.DEFAULT_BM25_K1,
+            bm25_b=retrieve_mod.DEFAULT_BM25_B,
+            rerank_depth=retrieve_mod.DEFAULT_RERANK_DEPTH,
+        )
 
     e = sub.add_parser("embed", help="compute passage embeddings (one shard, or merge shards)")
     e.add_argument("--shard", default="1/1", help="i/n, i from 1 to n")
@@ -521,10 +719,15 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--threads", type=int, default=None)
     e.set_defaults(func=cmd_embed)
     ix = sub.add_parser("index", help="load passages and embeddings into Postgres, build indexes")
+    ix.add_argument(
+        "--bm25-only",
+        action="store_true",
+        help="only rebuild the BM25 tables of a database that already holds the passages",
+    )
     ix.set_defaults(func=cmd_index)
     s_ = sub.add_parser("search", help="search passages in one retrieval mode")
     s_.add_argument("words", nargs="+")
-    s_.add_argument("--mode", choices=["lexical", "vector", "hybrid"], default="hybrid")
+    s_.add_argument("--mode", choices=list(retrieve_mod.MODES), default="hybrid")
     s_.add_argument("--limit", type=int, default=10)
     retrieval_opts(s_)
     s_.set_defaults(func=cmd_search)
@@ -575,7 +778,11 @@ def main(argv: list[str] | None = None) -> int:
         sp.add_argument(
             "--price-out", type=float, default=0.0, help="USD per million output tokens"
         )
-        sp.add_argument("--max-usd", type=float, help="hard spending cap (needed if prices > 0)")
+        sp.add_argument(
+            "--max-usd",
+            type=float,
+            help="hard spending cap (needed if prices > 0, refused without them)",
+        )
         sp.add_argument("--accept-paid-calls", action="store_true")
         sp.add_argument("--passages", type=int, default=5)
         sp.add_argument("--min-evidence", type=float, default=0.87)
@@ -587,8 +794,9 @@ def main(argv: list[str] | None = None) -> int:
             help="read the API key from the emulator's Secrets Manager",
         )
 
-    def generation_opts(sp):
-        retrieval_opts(sp)
+    def generation_opts(sp, bm25=False):
+        # No reranker here: `ask` and `answer-eval` run `hybrid`, and `serve` loads none.
+        retrieval_opts(sp, bm25=bm25, rerank=False)
         llm_opts(sp)
         sp.add_argument(
             "--log-to-dynamodb",
@@ -599,7 +807,7 @@ def main(argv: list[str] | None = None) -> int:
     rt = sub.add_parser("retrieve", help="retrieve passages for a question file, write contexts")
     rt.add_argument("--questions", type=Path, default=DEFAULT_QUESTIONS)
     rt.add_argument("--split", choices=list(qmod.SPLITS))
-    rt.add_argument("--mode", choices=["lexical", "vector", "hybrid"], default="hybrid")
+    rt.add_argument("--mode", choices=list(retrieve_mod.MODES), default="hybrid")
     rt.add_argument("--passages", type=int, default=5)
     rt.add_argument("--out", type=Path, required=True, help="contexts file (JSONL)")
     retrieval_opts(rt)
@@ -624,16 +832,17 @@ def main(argv: list[str] | None = None) -> int:
     ae_.add_argument("--tag", default="")
     ae_.add_argument("--upload-reports", action="store_true", help="also upload to the S3 emulator")
     generation_opts(ae_)
-    ae_.set_defaults(func=cmd_answer_eval)
+    # None = not given: a replay then uses the gate stored in the records
+    ae_.set_defaults(func=cmd_answer_eval, min_evidence=None)
     sv = sub.add_parser("serve", help="run the HTTP API")
     sv.add_argument("--host", default="127.0.0.1")
     sv.add_argument("--port", type=int, default=8000)
     sv.add_argument(
         "--lexical-only",
         action="store_true",
-        help="load no embedding model: only /search?mode=lexical works, vector, hybrid and /ask answer 503",
+        help="load no embedding model: only /search with mode=lexical or bm25 works, the rest answers 503",
     )
-    generation_opts(sv)
+    generation_opts(sv, bm25=True)  # /search takes mode=bm25 and hybrid-bm25
     sv.set_defaults(func=cmd_serve)
     aw = sub.add_parser("aws", help="local-emulator storage and queue (needs AWS_ENDPOINT_URL)")
     aws_sub = aw.add_subparsers(dest="acmd", required=True)

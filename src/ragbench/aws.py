@@ -14,9 +14,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
+import threading
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -29,6 +32,7 @@ SNAPSHOT_FILES = {
     "articles.jsonl": ("processed", "articles.jsonl"),
     "stats.json": ("processed", "stats.json"),
 }
+SNAPSHOT_PREFIX_RE = re.compile(r"snapshots/[0-9a-f]{12}")  # what `snapshot_prefix` produces
 TASK_VERSION = 1
 
 
@@ -78,7 +82,8 @@ class AwsConfig:
         )
 
 
-def client(cfg: AwsConfig, service: str):
+def client(cfg: AwsConfig, service: str, **overrides):
+    """A boto3 client for the emulator; `overrides` replaces the default botocore settings."""
     import boto3
     from botocore.config import Config
 
@@ -90,10 +95,14 @@ def client(cfg: AwsConfig, service: str):
         aws_access_key_id="test",
         aws_secret_access_key="test",
         config=Config(
-            retries={"max_attempts": 3, "mode": "standard"},
-            connect_timeout=5,
-            read_timeout=30,
-            s3={"addressing_style": "path"},
+            **{
+                "retries": {"max_attempts": 3, "mode": "standard"},
+                "connect_timeout": 5,
+                "read_timeout": 30,
+                "s3": {"addressing_style": "path"},
+                "proxies": {},  # loopback endpoint: HTTP_PROXY must not receive these requests
+                **overrides,
+            }
         ),
     )
 
@@ -181,9 +190,15 @@ def pull_snapshot(cfg: AwsConfig, prefix: str, dest: Path, names=None, s3=None) 
     """Download a snapshot into `dest` and check every file against the manifest hashes."""
     s3 = s3 or client(cfg, "s3")
     prefix = prefix.strip("/")
+    if not SNAPSHOT_PREFIX_RE.fullmatch(prefix):
+        raise ValueError(f"{prefix!r} is not a snapshot prefix (snapshots/<12 hex digits>)")
     manifest = json.loads(
         s3.get_object(Bucket=cfg.corpus_bucket, Key=f"{prefix}/manifest.json")["Body"].read()
     )
+    # The names become paths under `dest`, so only the ones `push_snapshot` writes are accepted.
+    unknown = sorted(set(manifest["files"]) - {*SNAPSHOT_FILES, "corpus.lock.json"})
+    if unknown:
+        raise ValueError(f"{prefix}/manifest.json names unexpected files: {unknown}")
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
     for name, info in manifest["files"].items():
@@ -268,6 +283,34 @@ def parse_task(body: str) -> dict:
     return task
 
 
+@contextmanager
+def _kept_invisible(sqs, url: str, receipt: str, visibility_s: int, log):
+    """Keep extending the message's visibility while the block runs, so it is not delivered twice.
+
+    The thread is joined on exit: a late extension cannot override what the caller does next.
+    """
+    done = threading.Event()
+
+    def beat() -> None:
+        while True:
+            try:
+                sqs.change_message_visibility(
+                    QueueUrl=url, ReceiptHandle=receipt, VisibilityTimeout=visibility_s
+                )
+            except Exception as e:  # the task goes on; at worst it is delivered again
+                log(f"could not extend a running task's visibility: {type(e).__name__}: {e}")
+            if done.wait(visibility_s / 3):
+                return
+
+    thread = threading.Thread(target=beat, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
+
+
 def run_worker(
     cfg: AwsConfig,
     handler: Callable[[dict], None],
@@ -276,11 +319,14 @@ def run_worker(
     max_tasks: int | None = None,
     retry_delay_s: int = 30,
     wait_s: int = 2,
+    visibility_s: int = 300,
     sqs=None,
     log=lambda msg: print(msg, file=sys.stderr),
 ) -> dict:
     """Consume ingestion tasks. A task is deleted only after its handler returned.
 
+    While the handler runs, the message stays invisible: its visibility is set to `visibility_s`
+    again every third of that time. A refused delete or visibility change is logged, not fatal.
     On failure the message is left on the queue with a short visibility delay, so SQS redelivers
     it; after the queue's maxReceiveCount deliveries SQS moves it to the dead-letter queue (the
     redrive policy lives in the Terraform, not here). Handlers must be idempotent: SQS standard
@@ -303,20 +349,28 @@ def run_worker(
             continue
         m = msgs[0]
         t0 = time.perf_counter()
+        receipt = m["ReceiptHandle"]
         try:
             task = parse_task(m["Body"])
-            handler(task)
+            with _kept_invisible(sqs, url, receipt, visibility_s, log):
+                handler(task)
         except Exception as e:  # a bad task must not stop the worker
             stats["failed"] += 1
             n = m.get("Attributes", {}).get("ApproximateReceiveCount", "?")
             log(f"task failed (delivery {n}): {type(e).__name__}: {e}")
-            sqs.change_message_visibility(
-                QueueUrl=url, ReceiptHandle=m["ReceiptHandle"], VisibilityTimeout=retry_delay_s
-            )
+            try:
+                sqs.change_message_visibility(
+                    QueueUrl=url, ReceiptHandle=receipt, VisibilityTimeout=retry_delay_s
+                )
+            except Exception as refused:
+                log(f"could not shorten the retry delay: {type(refused).__name__}: {refused}")
             continue
-        sqs.delete_message(QueueUrl=url, ReceiptHandle=m["ReceiptHandle"])
         stats["done"] += 1
         log(f"task done in {time.perf_counter() - t0:.2f}s: {task}")
+        try:
+            sqs.delete_message(QueueUrl=url, ReceiptHandle=receipt)
+        except Exception as e:
+            log(f"done but not deleted, it will be delivered again: {type(e).__name__}: {e}")
     return stats
 
 
@@ -346,8 +400,10 @@ def make_embed_handler(cfg: AwsConfig, workdir: Path, embedders: dict, s3=None):
         out = embed_mod.embed_shard(
             local / "passages.jsonl", local / "emb" / name, shard, n, loaded[name]
         )
-        key = f"{prefix}/embeddings/{name}/{out.name}"
-        put_file(s3, cfg.corpus_bucket, key, out, "application/octet-stream")
+        types = {".npy": "application/octet-stream", ".json": "application/json"}
+        for f in (out, out.with_suffix(".json")):  # the merge needs the sidecar
+            key = f"{prefix}/embeddings/{name}/{f.name}"
+            put_file(s3, cfg.corpus_bucket, key, f, types[f.suffix])
 
     return handle
 
@@ -370,12 +426,19 @@ class DynamoRequestLog:
     """Mirror of the structured log: one DynamoDB item per request, expiring by TTL.
 
     A failure to write is reported once on stderr and counted; it never fails the request.
+    The client gives up after one short attempt, because the request being logged waits for it.
     """
 
     def __init__(self, cfg: AwsConfig, ttl_days: int = 7, ddb=None):
         self.table_name = cfg.table
         self.ttl_s = ttl_days * 86400
-        self.ddb = ddb or client(cfg, "dynamodb")
+        self.ddb = ddb or client(
+            cfg,
+            "dynamodb",
+            retries={"total_max_attempts": 1, "mode": "standard"},
+            connect_timeout=1,
+            read_timeout=2,
+        )
         self.failures = 0
 
     def write(self, record: dict) -> None:

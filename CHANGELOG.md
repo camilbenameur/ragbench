@@ -3,13 +3,94 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+After upgrading, run `ragbench parse`, `embed` and `index` again: the passages have changed, and
+older shards and caches are refused. The retrieval figures of 0.1.0 were not measured again, and
+the development run listed under "Added" was made on the passages of before these changes.
+
+### Added
+- 35 dev questions (45 in all), balanced over five kinds and drafted by an LLM from the corpus.
+  They are for development only and no result is published from them.
+- A development run of all ten retrieval modes on those questions
+  (`evals/results/2026-12-23-235931-dev.*`, not publishable). It is a dated snapshot, measured on
+  the old corpus (14,389 passages; the parser now builds 14,657) and not redone, so it does not
+  describe the current code. Then, every other mode did better than the `ts_rank` baseline on
+  recall@5 (six of the nine on the 28 newer answerable questions alone); BM25, alone or fused,
+  could not be told apart from `vector` or `hybrid` on recall@5; the reranker improved only the
+  `lexical` first stage, at a high CPU cost. `hybrid` stays the default.
+- Retrieval modes `bm25` (Okapi BM25 in SQL over the indexed lexemes, k1 = 1.2, b = 0.75) and
+  `hybrid-bm25` (BM25 and vector, fused with RRF). `ragbench index` builds the BM25 tables
+  (`--bm25-only` adds them to an existing index without embeddings), and the retrieval report
+  records k1 and b. A BM25 search of an index whose tables are missing or older than its passages
+  is refused (503 from the API). Nothing was tuned, and these modes have not been run on the test
+  set.
+- A `-rerank` mode for each of the five first stages: the cross-encoder
+  `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` (pinned revision, safetensors, float32, CPU)
+  reorders the best 30 passages (`--rerank-depth`, at least 1) and the rest is dropped. Its weights
+  are only downloaded when such a mode is asked for. `--candidates` sets how many passages each
+  first-stage ranker returns, and the retrieval report records the reranker, its revision and the
+  depth. `ragbench serve` loads no reranker and answers 503 to these modes. They have not been run
+  on the test set.
+
+### Changed
+- Python 3.13 and later are refused (`pgserver` has no wheel for them) and `.python-version` pins
+  3.12. `pgserver` is not installed on ARM Linux: set `DATABASE_URL` there.
+- The embedded Postgres stops when the last process using it exits normally (Ctrl+C included); a
+  process ended by SIGTERM leaves it running.
+- `--max-usd` or `--accept-paid-calls` without a price is refused, as is an output limit in
+  `--extra-body` that the cap cannot count.
+- `eval` refuses an index built from other passages or another model. `embed --merge` refuses
+  shards of other inputs. `embed` with a single shard merges it at once.
+- `answer-eval --record` writes to `<file>.partial` and renames it once the run has finished.
+- A replay uses the evidence gate stored in the records.
+- A request for an answer retries a 429, a 5xx or a failed connection twice, after 2 s and 8 s.
+- `POST /ask` answers 502 when the model server fails.
+
+### Fixed
+- Lexical search stemmed the query words twice (`salarié` became `salar`, which matches nothing),
+  so that many of them matched nothing. The committed reports of 2026-12-07 (retrieval and
+  answers) were obtained with the old query, which `lexical` and `hybrid` no longer use.
+- The README said vector search goes through the HNSW index. On the embedded PostgreSQL 16.2 the
+  query scans the table, so the search there is exact. PostgreSQL 17.12 does use the index.
+- The Code du travail is read from its HTML field, which keeps paragraphs, lists and tables, and
+  table rows cut into a new passage keep their introducing sentence.
+- Articles whose repeal or amendment is scheduled for a later date are part of the corpus.
+- Tables: `rowspan` is honoured and no text cell is dropped.
+- The citation checker reads every hyphen and dash as "-", and checks article numbers written in
+  lower case, with extra spaces, in a list or with a star ("R*1422-1"). Re-scoring the recorded
+  gpt-oss-20b answers gives 29 of 45 answered (25 citing an expected article, 8 withheld) instead
+  of 28 (24, 9).
+- The spending cap counts a call at its worst case when it may have been billed and no usage is
+  known, counts each retried server error, and uses the output limit that `--extra-body` sets.
+- A rebuild of the index, BM25 tables included, replaces the previous one only once it is
+  complete.
+- The API reopens a lost database connection, and no longer holds its lock while writing the log of
+  a search. The DynamoDB log mirror gives up after one short attempt.
+- A task that runs longer than the queue's visibility timeout is no longer delivered twice.
+- Text files are read and written as UTF-8 whatever the locale.
+- Reports write `null` instead of `NaN`, and the retrieval report records the PostgreSQL and
+  pgvector versions.
+- `questions add` no longer breaks a file that has no final newline, nor reuses an id.
+- The package and the API report version 0.1.0, and the Docker image installs the `llm` extra.
+
+### Security
+- `pull-snapshot` and the embedding worker only accept a `snapshots/<hash>` prefix and the file
+  names a snapshot holds, so a manifest cannot write outside the destination directory.
+- Credentials in `--base-url` (user info, query) and `api_key` or `authorization` in
+  `--extra-body` are no longer written to records, reports or error messages.
+- `serve` no longer writes the query string of `/search` (the question) to the access log unless
+  `--log-text` is set.
+- The `aws` commands ignore `HTTP_PROXY` for the loopback emulator.
+
 ## [0.1.0]
 
 First tagged version.
 
 ### Added
 - Cited question answering over French labour law, with an evidence gate that refuses a question
-  when the best cosine similarity between it and the retrieved passages is below the threshold.
+  when the closest passage found by vector search has a cosine similarity to it below the
+  threshold (that passage is not necessarily one of those shown to the model).
 - Three retrieval modes (lexical, vector, hybrid with reciprocal rank fusion) and a retrieval
   evaluation with paired confidence intervals (`evals/results/2026-12-07-184014-test.*`).
 - An answer evaluation with gpt-oss-20b on hybrid retrieval

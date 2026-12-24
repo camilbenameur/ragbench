@@ -9,6 +9,8 @@ live run and a replay. A replay of records written by `StubLLM` tests this code,
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -53,6 +55,7 @@ def run_live(
     cfg: AskConfig,
     sink: StructuredLog | None = None,
     generation: dict | None = None,
+    on_record: Callable[[dict], None] | None = None,
 ) -> list[dict]:
     out = []
     for q in questions:
@@ -60,6 +63,8 @@ def run_live(
         rec = make_record(q, a, llm.name)
         if generation:
             rec["generation"] = generation
+        if on_record:
+            on_record(rec)
         out.append(rec)
     return out
 
@@ -87,8 +92,8 @@ def score_record(rec: dict, min_evidence: float) -> dict:
 
 
 def _rate(k: int, n: int) -> dict:
-    lo, hi = metrics.wilson_interval(k, n)
-    return {"k": k, "n": n, "rate": (k / n) if n else float("nan"), "wilson95": [lo, hi]}
+    interval = [metrics.none_if_nan(x) for x in metrics.wilson_interval(k, n)]
+    return {"k": k, "n": n, "rate": (k / n) if n else None, "wilson95": interval}
 
 
 def score_records(records: list[dict], min_evidence: float) -> dict:
@@ -164,6 +169,7 @@ def render_markdown(r: dict) -> str:
         f"- LLM: {', '.join(r['llms'])}; evidence gate: best cosine >= {r['min_evidence']}; "
         f"code commit: {r.get('git_commit')}",
         f"- source: {r.get('source', 'n/a')}",
+        *([f"- evidence gate set by {r['gate_override']}"] if r.get("gate_override") else []),
         *(
             [f"- generation settings: {json.dumps(g, sort_keys=True)}" for g in r["generation"]]
             if r.get("generation")
@@ -192,19 +198,45 @@ def render_markdown(r: dict) -> str:
     return "\n".join(L)
 
 
-def write_records(records: list[dict], path: Path) -> None:
+@contextmanager
+def recording(path: Path) -> Iterator[Callable[[dict], None]]:
+    """Yield a function that appends one record to `<path>.partial` at once.
+
+    The file takes the name `path` only if the block ends without an error, so the answers of an
+    interrupted run are kept but are not mistaken for a full run.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records))
+    partial = path.with_name(path.name + ".partial")
+    with partial.open("w", encoding="utf-8") as f:
+
+        def add(rec: dict) -> None:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            f.flush()
+
+        yield add
+    partial.replace(path)
+
+
+def write_records(records: list[dict], path: Path) -> None:
+    with recording(path) as add:
+        for r in records:
+            add(r)
 
 
 def read_records(path: Path) -> list[dict]:
-    return [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
+    return [
+        json.loads(line)
+        for line in Path(path).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
 
 
 def write_report(report: dict, out_dir: Path, tag: str = "") -> tuple[Path, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = f"{datetime.now().strftime('%Y-%m-%d-%H%M%S')}-answers{'-' + tag if tag else ''}"
     j, m = out_dir / f"{stem}.json", out_dir / f"{stem}.md"
-    j.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
-    m.write_text(render_markdown(report))
+    j.write_text(
+        json.dumps(report, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8"
+    )
+    m.write_text(render_markdown(report), encoding="utf-8")
     return j, m

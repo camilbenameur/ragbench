@@ -73,18 +73,29 @@ def _split_long(par: str, max_tokens: int, count: TokenCounter) -> list[str]:
 
 
 def split_text(
-    text: str, max_tokens: int = 400, count: TokenCounter = approx_tokens, overlap: bool = True
+    text: str,
+    max_tokens: int = 400,
+    count: TokenCounter = approx_tokens,
+    overlap: bool = True,
+    table_lines: Iterable[int] = (),
 ) -> list[str]:
     """Group paragraphs up to `max_tokens`; repeat the last paragraph as overlap; list items
-    that open a chunk get their introductory paragraph (chapeau) back in front."""
+    and table rows (`table_lines`, line indexes) that open a chunk get their introductory
+    paragraph (chapeau) back in front."""
     if count(text) <= max_tokens:
         return [text]
-    units: list[tuple[str, str | None]] = []  # (paragraph, chapeau if it is a list item)
+    units: list[tuple[str, str | None]] = []  # (paragraph, chapeau if list item or table row)
     chapeau: str | None = None
-    for par in text.split("\n"):
+    prose: str | None = None  # last paragraph outside a table: it introduces the next one
+    rows = set(table_lines)
+    for i, par in enumerate(text.split("\n")):
         for piece in (
             _split_long(par, max_tokens // 2, count) if count(par) > max_tokens // 2 else [par]
         ):
+            if i in rows:
+                units.append((piece, prose))
+                continue
+            prose = piece
             if _LIST_ITEM.match(piece) and chapeau is not None:
                 units.append((piece, chapeau))
             else:
@@ -117,7 +128,7 @@ def split_text(
 def chunk_article(
     a: Article, max_tokens: int = 400, count: TokenCounter = approx_tokens, overlap: bool = True
 ) -> list[Passage]:
-    parts = split_text(a.text, max_tokens, count, overlap)
+    parts = split_text(a.text, max_tokens, count, overlap, a.table_lines)
     prefix = context_prefix(a)
     return [
         Passage(

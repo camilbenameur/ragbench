@@ -1,3 +1,7 @@
+import subprocess
+import sys
+from pathlib import Path
+
 import psycopg
 import pytest
 from pgvector.psycopg import register_vector
@@ -55,3 +59,15 @@ def test_an_empty_database_is_accepted(indexed_conn):
     finally:
         other.close()
         indexed_conn.execute("DROP DATABASE IF EXISTS guard_empty")
+
+
+def test_the_embedded_test_server_stops_with_the_process(tmp_path):
+    pytest.importorskip("pgserver")
+    code = (
+        "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+        "from pgtest import open_test_db; open_test_db(Path(sys.argv[2]), {}).close()"
+    )
+    tests = str(Path(__file__).parent)
+    subprocess.run([sys.executable, "-c", code, tests, str(tmp_path)], check=True, timeout=300)
+    assert (tmp_path / "pgdata" / "PG_VERSION").exists()
+    assert not (tmp_path / "pgdata" / "postmaster.pid").exists()

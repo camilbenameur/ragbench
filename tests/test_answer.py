@@ -15,7 +15,8 @@ from ragbench.answer import (
 from ragbench.embed import HashEmbedder
 from ragbench.llm import LLMResult, StubLLM, Usage
 from ragbench.obslog import StructuredLog
-from ragbench.retrieve import Hit, Retriever, lexical
+from ragbench.rerank import OverlapReranker
+from ragbench.retrieve import MODES, Hit, Retriever, lexical
 
 P = [
     {
@@ -40,6 +41,13 @@ def test_valid_citation_passes_even_with_whitespace_and_case_differences():
 def test_apostrophe_variants_are_normalised():
     p = [{"article_id": "A", "text": "l’employeur prend les mesures"}]
     assert verify_citations(cite("A", "l'employeur prend les mesures"), p) == []
+
+
+def test_hyphen_variants_are_normalised():
+    p = [{"article_id": "A", "text": "fixée à trente-cinq heures"}]
+    for hyphen in "\u2010\u2011\u2012\u2013\u2014\u2015":
+        quote = f"fixée à trente{hyphen}cinq heures"
+        assert verify_citations(cite("A", quote), p) == [], repr(hyphen)
 
 
 def test_unretrieved_article_id_is_rejected():
@@ -69,6 +77,29 @@ def test_id_written_in_the_answer_text_must_be_retrieved():
     )
     probs = verify_citations(parsed, P)
     assert len(probs) == 1 and "LEGIARTI123456789012" in probs[0]
+
+
+@pytest.mark.parametrize(
+    "written",
+    ["L. 9999\u201199", "l. 9999-99", "L. 3121-27 et 9999-99", "L. 3121-27, 9999\u201099"],
+)
+def test_an_unretrieved_number_is_caught_however_it_is_written(written):
+    passages = [{"article_id": "A", "display_num": "L. 3121-27", "text": "La durée légale."}]
+    parsed = Parsed(False, f"Voir {written}.", [{"article_id": "A", "quote": "La durée légale"}])
+    (problem,) = verify_citations(parsed, passages)
+    assert "9999" in problem
+
+
+def test_dash_variants_are_the_same_character_in_quotes():
+    p = [{"article_id": "A", "text": "les jours mentionnés à l'article L. 3133-1 sont fériés"}]
+    assert verify_citations(cite("A", "l'article L. 3133\u20111 sont fériés"), p) == []
+
+
+@pytest.mark.parametrize("written", ["R. 1422-1", "R*1422-1", "r. 1422\u20111"])
+def test_a_starred_article_number_can_be_cited_with_or_without_its_star(written):
+    passages = [{"article_id": "A", "display_num": "R*1422-1", "text": "Le conseil siège."}]
+    parsed = Parsed(False, f"Voir {written}.", [{"article_id": "A", "quote": "Le conseil siège"}])
+    assert verify_citations(parsed, passages) == []
 
 
 @pytest.mark.parametrize(
@@ -187,8 +218,10 @@ def test_evidence_is_the_best_cosine_of_the_vector_side_in_every_mode(retriever,
     )
     lex_top = lexical(retriever.conn, QUESTION)[0].score
     assert best != pytest.approx(lex_top)  # a ts_rank value would not pass for a cosine
-    for mode in ("lexical", "vector", "hybrid"):
-        _, evidence = retrieve_with_evidence(retriever, QUESTION, 5, mode)
+    retriever.reranker = OverlapReranker()  # its scores must not pass for cosines either
+    for mode in MODES:
+        hits, evidence = retrieve_with_evidence(retriever, QUESTION, 5, mode)
+        assert hits == retriever.search(QUESTION, mode, 5)
         assert evidence == pytest.approx(best, abs=1e-6)
 
 
@@ -280,6 +313,16 @@ def test_article_number_written_in_the_answer_must_belong_to_a_retrieved_article
     assert len(probs) == 1 and "L3121-99" in probs[0]
 
 
+@pytest.mark.parametrize("number", ["L.\u202f9999\u201199", "L. 9999\u201099", "l. 9999-99"])
+def test_forged_article_number_is_checked_whatever_the_typography(number):
+    passages = [{**P[0], "display_num": "L. 3121-27"}]
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}]
+    probs = verify_citations(Parsed(False, f"Voir {number}.", quote), passages)
+    assert len(probs) == 1 and number in probs[0]
+    real = number.replace("9999", "3121").replace("99", "27")
+    assert verify_citations(Parsed(False, f"Voir {real}.", quote), passages) == []
+
+
 def test_lowercase_article_id_in_the_answer_is_still_checked():
     parsed = Parsed(
         False,
@@ -344,3 +387,86 @@ def test_retrieve_then_answer_from_contexts_matches_a_live_ask(indexed_conn, tmp
     from ragbench.answer_eval import read_records, score_records
 
     assert score_records(read_records(out), -1)["status_counts"]["answered"] == 1
+
+
+@pytest.mark.parametrize(
+    "written",
+    ["L. 9999\u20119", "L. 9999\u22129", "l. 9999-9", "L.  9999-9", "L9999\u20139"],
+)
+def test_an_invented_article_number_is_caught_however_it_is_typed(written):
+    parsed = Parsed(
+        False,
+        f"Selon l'article {written}, la durée est fixée.",
+        [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}],
+    )
+    probs = verify_citations(parsed, P)
+    assert len(probs) == 1 and "which was not retrieved" in probs[0]
+
+
+def test_a_retrieved_article_number_matches_across_hyphen_variants():
+    passages = [
+        {
+            "article_id": "LEGIARTI000000000001",
+            "display_num": "L. 3121-27",
+            "text": "La durée mentionnée à l'article L. 3121-18 est de dix\u2011huit heures.",
+        }
+    ]
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "de dix-huit heures"}]
+    answer_text = "Voir l. 3121\u201127 et L.  3121\u201118."
+    assert verify_citations(Parsed(False, answer_text, quote), passages) == []
+
+
+@pytest.mark.parametrize("dash", ["-", "\u2013", "\u2014"])
+def test_a_range_written_with_a_dash_is_not_read_as_one_article_number(dash):
+    passages = [
+        {
+            "article_id": "LEGIARTI000000000001",
+            "display_num": "L. 3121-27",
+            "text": "La durée légale est de trente-cinq heures.",
+        }
+    ]
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "de trente-cinq heures"}]
+    answer_text = f"Voir les articles L. 3121-27{dash}3121-30."
+    assert verify_citations(Parsed(False, answer_text, quote), passages) == []
+
+
+@pytest.mark.parametrize("flags", [[], ["--log-text"]])
+def test_answer_logs_the_fingerprint_and_the_text_only_on_request(tmp_path, flags):
+    from ragbench import cli
+
+    ctx = tmp_path / "contexts.jsonl"
+    ctx.write_text(
+        json.dumps({"id": "t1", "question": "Question ?", "evidence_score": None, "passages": []})
+        + "\n"
+    )
+    log = tmp_path / "log.jsonl"
+    argv = ["answer", "--contexts", str(ctx), "--out", str(tmp_path / "a.jsonl")]
+    assert cli.main([*argv, "--log", str(log), *flags]) == 0
+    line = json.loads(log.read_text())
+    assert line["question_len"] == 10 and len(line["question_sha256"]) == 12
+    assert line.get("question") == ("Question ?" if flags else None)
+
+
+@pytest.mark.parametrize("dash", ["\u2010", "\u2011", "\u2012", "\u2013", "\u2212"])
+def test_a_unicode_dash_does_not_hide_an_article_number(dash):
+    passages = [
+        {
+            "article_id": "LEGIARTI000000000001",
+            "display_num": "L. 3121-27",
+            "text": "La durée est de trente-cinq heures, voir l'article R. 3121-1.",
+        }
+    ]
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}]
+    ok = Parsed(False, f"Voir L. 3121{dash}27 et R. 3121{dash}1.", quote)
+    assert verify_citations(ok, passages) == []
+    probs = verify_citations(Parsed(False, f"Voir L. 3121{dash}99.", quote), passages)
+    assert len(probs) == 1 and f"L. 3121{dash}99" in probs[0]  # quoted as written
+
+
+def test_dashes_match_whichever_side_wrote_the_unicode_one():
+    fancy = "Au titre de l'article L. 3121\u201118, le demi\u2011repos est dû."
+    plain = fancy.replace("\u2011", "-")
+    for text, written in ((fancy, plain), (plain, fancy)):
+        passages = [{"article_id": "A", "display_num": "L. 3121-27", "text": text}]
+        parsed = Parsed(False, written, [{"article_id": "A", "quote": written}])
+        assert verify_citations(parsed, passages) == []

@@ -77,9 +77,44 @@ def test_report_flags_dev_and_stub_as_not_publishable():
     assert r2["publishable"] is True and r2["cost_usd_est"] == 0.5
 
 
+def test_a_stub_run_on_test_questions_is_not_publishable():
+    r = ae.build_report([{**rec("h1", True, ["A"], GOOD), "llm": "stub"}], 0.5, {})
+    assert r["publishable"] is False
+    assert "stub" in r["not_publishable_reason"]
+    assert "NOT PUBLISHABLE" in ae.render_markdown(r)
+
+
+def test_a_live_run_records_the_annotation_of_each_question(on_test_db):
+    run, questions, tmp = on_test_db
+    record = tmp / "records.jsonl"
+    annotation = {"answerable": False, "expected_ids": [], "author": "human", "split": "test"}
+    questions.write_text(
+        json.dumps({"id": "u1", "question": "recette de la tarte aux pommes", "notes": "", **annotation})
+        + "\n"
+    )  # fmt: skip
+    code = run("answer-eval", "--questions", questions, "--min-evidence", 2, "--record", record,
+               "--out", tmp / "res")  # fmt: skip
+    assert code == 0
+    (r,) = ae.read_records(record)
+    assert {k: r[k] for k in ("id", "llm", *annotation)} == {
+        "id": "u1",
+        "llm": "stub",
+        **annotation,
+    }
+    report = json.loads(next((tmp / "res").glob("*.json")).read_text())
+    assert report["unanswerable"]["correct_refusal"]["k"] == 1
+
+
 def test_no_unanswerable_question_gives_n_a_not_a_crash():
     r = ae.build_report([rec("a1", True, ["A"], GOOD)], 0.5, {})
     assert "n/a" in ae.render_markdown(r)
+
+
+@pytest.mark.parametrize("answerable", [True, False])
+def test_a_report_with_one_kind_of_question_only_is_valid_json(answerable, tmp_path):
+    r = ae.build_report([rec("x1", answerable, ["A"] if answerable else [], REFUSAL)], 0.5, {})
+    j, _ = ae.write_report(r, tmp_path)
+    json.loads(j.read_text(), parse_constant=lambda c: pytest.fail(f"{c} is not JSON"))
 
 
 def test_recorded_dev_run_replays_to_the_same_counts():
