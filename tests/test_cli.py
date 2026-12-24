@@ -173,12 +173,115 @@ def test_eval_passes_the_retrieval_options_and_records_the_reranker(
         "--data", str(tmp_path), "--lock", str(tmp_path / "none.json"), "eval",
         "--questions", str(questions), "--modes", mode, "--out", str(tmp_path / "out"),
         "--fake-embedder", "--candidates", "4", "--rerank-depth", "2", "--bootstrap", "50",
+        "--bm25-k1", "1.5", "--bm25-b", "0.5",
     ]  # fmt: skip
     assert cli.main(argv) == 0
     (report,) = (tmp_path / "out").glob("*.json")
     r = json.loads(report.read_text())
     assert r["candidates"] == 4
+    assert (r["bm25_k1"], r["bm25_b"]) == (1.5, 0.5)
     assert (r["reranker"], r["reranker_revision"]) == (reranker, None)
     assert r["rerank_depth"] == (2 if reranker else None)
     ranked = r["per_question"][mode][0]["top10"]
     assert len(ranked) == (2 if reranker else 4)  # one passage per article in the fixtures
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["search", "préavis", "--rerank-depth", "0"],
+        ["search", "préavis", "--rerank-depth", "-1"],
+        ["search", "préavis", "--candidates", "0"],
+        ["eval", "--candidates", "-1"],
+    ],
+)
+def test_a_depth_or_a_candidate_count_below_one_is_refused(argv, capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(argv)
+    assert e.value.code == 2 and "must be at least 1" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["ask", "préavis", "--rerank-depth", "5"],
+        ["ask", "préavis", "--bm25-k1", "1.5"],
+        ["answer-eval", "--bm25-b", "0.5"],
+        ["serve", "--rerank-depth", "5"],
+    ],
+)
+def test_a_command_refuses_the_options_that_none_of_its_modes_can_use(argv, capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(argv)
+    assert e.value.code == 2 and "unrecognized arguments" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("flags, modes", [([], ["hybrid"]), (["--lexical-only"], ["lexical"])])
+def test_serve_loads_the_models_of_one_mode(monkeypatch, flags, modes):
+    import uvicorn
+
+    loaded = []
+    monkeypatch.setattr(cli, "_retriever", lambda args, m: loaded.append((m, args.bm25_k1)))
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)
+    assert cli.main(["serve", "--bm25-k1", "1.5", *flags]) == 0
+    assert loaded == [(modes, 1.5)]
+
+
+@pytest.mark.parametrize("mode", ["bm25", "hybrid-bm25-rerank"])
+def test_search_loads_the_models_of_the_mode_it_was_given(monkeypatch, indexed_conn, mode, capsys):
+    from ragbench import db
+
+    loaded = []
+    build = cli._retriever
+
+    def spy(args, modes):
+        loaded.append(list(modes))
+        return build(args, modes)
+
+    monkeypatch.setattr(db, "connect", lambda data: indexed_conn)
+    monkeypatch.setattr(cli, "_retriever", spy)
+    assert cli.main(["search", "préavis", "--mode", mode, "--fake-embedder"]) == 0
+    assert loaded == [[mode]] and "A3" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("mode", ["lexical", "bm25"])
+def test_retrieve_scores_the_evidence_in_a_mode_without_vectors(
+    monkeypatch, tmp_path, indexed_conn, mode
+):
+    from ragbench import db
+
+    monkeypatch.setattr(db, "connect", lambda data: indexed_conn)
+    (tmp_path / "processed").mkdir()
+    (tmp_path / "processed" / "passages.jsonl").write_text('{"article_id": "A3"}\n')
+    questions = tmp_path / "q.jsonl"
+    question = {
+        "id": "d1", "question": "préavis de licenciement", "expected_ids": ["A3"],
+        "answerable": True, "author": "draft-dev", "split": "dev",
+    }  # fmt: skip
+    questions.write_text(json.dumps(question) + "\n")
+    out = tmp_path / "contexts.jsonl"
+    argv = [
+        "--data", str(tmp_path), "retrieve", "--questions", str(questions), "--mode", mode,
+        "--out", str(out), "--fake-embedder",
+    ]  # fmt: skip
+    assert cli.main(argv) == 0
+    record = json.loads(out.read_text())
+    assert record["mode"] == mode and record["evidence_score"] is not None
+
+
+def test_index_bm25_only_without_passages_says_to_index_first(
+    monkeypatch, tmp_path, indexed_conn, capsys
+):
+    from ragbench import db, retrieve
+
+    monkeypatch.setattr(db, "connect", lambda data: indexed_conn)
+    indexed_conn.execute("CREATE SCHEMA no_index")
+    try:
+        indexed_conn.execute("SET search_path = no_index")
+        assert cli.main(["--data", str(tmp_path), "index", "--bm25-only"]) == 1
+        assert "run `ragbench index` first" in capsys.readouterr().err
+        with pytest.raises(retrieve.NoBM25, match="run `ragbench index`$"):
+            retrieve.bm25(indexed_conn, "préavis")
+    finally:
+        indexed_conn.execute("RESET search_path")
+        indexed_conn.execute("DROP SCHEMA no_index")

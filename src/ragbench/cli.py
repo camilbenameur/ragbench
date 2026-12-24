@@ -25,6 +25,13 @@ DEFAULT_QUESTIONS = Path("evals/questions.jsonl")
 DEFAULT_RESULTS = Path("evals/results")
 
 
+def positive_int(text: str) -> int:
+    n = int(text)
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {n}")
+    return n
+
+
 def corpus_stats(articles, passages) -> dict:
     tokens = sorted(p.n_tokens for p in passages)
     by_source = Counter(a.source for a in articles)
@@ -101,7 +108,11 @@ def cmd_index(args) -> int:
     from . import db
 
     if args.bm25_only:
-        db.build_bm25(db.connect(args.data))
+        conn = db.connect(args.data)
+        if conn.execute("SELECT to_regclass('passages')").fetchone()[0] is None:
+            print("no `passages` table here: run `ragbench index` first", file=sys.stderr)
+            return 1
+        db.build_bm25(conn)
         print("rebuilt the BM25 tables from the indexed passages")
         return 0
     passages = embed_mod.load_passages(_passages_path(args))
@@ -538,24 +549,32 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--max-tokens", type=int, default=400)
     q.set_defaults(func=cmd_parse)
 
-    def retrieval_opts(sp):
+    def retrieval_opts(sp, bm25=True, rerank=True):
+        """Options of the retriever. A command only offers those that one of its modes can use."""
         sp.add_argument("--rrf-k", type=int, default=retrieve_mod.DEFAULT_RRF_K)
-        sp.add_argument("--bm25-k1", type=float, default=retrieve_mod.DEFAULT_BM25_K1)
-        sp.add_argument("--bm25-b", type=float, default=retrieve_mod.DEFAULT_BM25_B)
+        if bm25:
+            sp.add_argument("--bm25-k1", type=float, default=retrieve_mod.DEFAULT_BM25_K1)
+            sp.add_argument("--bm25-b", type=float, default=retrieve_mod.DEFAULT_BM25_B)
         sp.add_argument(
             "--candidates",
-            type=int,
+            type=positive_int,
             default=retrieve_mod.DEFAULT_CANDIDATES,
             help="passages taken from each first-stage ranker",
         )
-        sp.add_argument(
-            "--rerank-depth",
-            type=int,
-            default=retrieve_mod.DEFAULT_RERANK_DEPTH,
-            help="passages read by the cross-encoder in the *-rerank modes",
-        )
+        if rerank:
+            sp.add_argument(
+                "--rerank-depth",
+                type=positive_int,
+                default=retrieve_mod.DEFAULT_RERANK_DEPTH,
+                help="passages read by the cross-encoder in the *-rerank modes",
+            )
         sp.add_argument("--threads", type=int, default=None)
         sp.add_argument("--fake-embedder", action="store_true", help=argparse.SUPPRESS)
+        sp.set_defaults(
+            bm25_k1=retrieve_mod.DEFAULT_BM25_K1,
+            bm25_b=retrieve_mod.DEFAULT_BM25_B,
+            rerank_depth=retrieve_mod.DEFAULT_RERANK_DEPTH,
+        )
 
     e = sub.add_parser("embed", help="compute passage embeddings (one shard, or merge shards)")
     e.add_argument("--shard", default="1/1", help="i/n, i from 1 to n")
@@ -634,8 +653,9 @@ def main(argv: list[str] | None = None) -> int:
             help="read the API key from the emulator's Secrets Manager",
         )
 
-    def generation_opts(sp):
-        retrieval_opts(sp)
+    def generation_opts(sp, bm25=False):
+        # No reranker here: `ask` and `answer-eval` run `hybrid`, and `serve` loads none.
+        retrieval_opts(sp, bm25=bm25, rerank=False)
         llm_opts(sp)
         sp.add_argument(
             "--log-to-dynamodb",
@@ -680,7 +700,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="load no embedding model: only /search with mode=lexical or bm25 works, the rest answers 503",
     )
-    generation_opts(sv)
+    generation_opts(sv, bm25=True)  # /search takes mode=bm25 and hybrid-bm25
     sv.set_defaults(func=cmd_serve)
     aw = sub.add_parser("aws", help="local-emulator storage and queue (needs AWS_ENDPOINT_URL)")
     aws_sub = aw.add_subparsers(dest="acmd", required=True)

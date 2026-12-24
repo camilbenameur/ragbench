@@ -118,8 +118,12 @@ def bm25(
     Each distinct query word counts once. The idf is ln(1 + (n - df + 0.5) / (df + 0.5)), which
     is never negative; idf and average passage length are computed by `ragbench index`.
     """
-    built = conn.execute("SELECT obj_description(to_regclass('passages'), 'pg_class')").fetchone()
-    if built[0] != "bm25":
+    table, comment = conn.execute(
+        "SELECT to_regclass('passages'), obj_description(to_regclass('passages'), 'pg_class')"
+    ).fetchone()
+    if table is None:
+        raise NoBM25("no `passages` table here: run `ragbench index`")
+    if comment != "bm25":
         raise NoBM25("BM25 tables missing or stale: run `ragbench index --bm25-only`")
     sql = (
         "WITH top AS ("
@@ -141,7 +145,11 @@ def vector(
     limit: int = DEFAULT_CANDIDATES,
     ef_search: int = 100,
 ) -> list[Hit]:
-    """Cosine nearest neighbours through the HNSW index (score = cosine similarity)."""
+    """Nearest neighbours by cosine distance, ties by id (score = cosine similarity).
+
+    The `passage_id` tie-break keeps the planner off the HNSW index: the query scans the table
+    (seen with `EXPLAIN` on PostgreSQL 16.2), so the search is exact there.
+    """
     conn.execute(f"SET hnsw.ef_search = {int(max(ef_search, limit))}")
     sql = (
         f"SELECT {_SELECT}, 1 - (embedding <=> %s) AS score "

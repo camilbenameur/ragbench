@@ -3,6 +3,7 @@ from collections import Counter
 from itertools import combinations
 
 import numpy as np
+import psycopg
 import pytest
 
 from conftest import make_passages
@@ -292,3 +293,11 @@ def test_evaluation_report_end_to_end(indexed_conn, tmp_path):
     assert pairs == set(combinations(retrieve.MODES, 2))  # no mode is left out
     j, m = evaluate.write_report(rep, tmp_path, "t")
     assert j.exists() and "NOT PUBLISHABLE" in m.read_text()
+
+
+def test_a_failed_bm25_build_keeps_the_previous_tables(monkeypatch, indexed_conn):
+    before = retrieve.bm25(indexed_conn, "préavis de licenciement")
+    monkeypatch.setattr(db, "BM25", db.BM25 + "SELECT 1 / 0;")
+    with pytest.raises(psycopg.errors.DivisionByZero):
+        db.build_bm25(indexed_conn)
+    assert retrieve.bm25(indexed_conn, "préavis de licenciement") == before != []
