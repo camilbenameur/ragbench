@@ -16,6 +16,7 @@ from ragbench.api import create_app
 from ragbench.embed import HashEmbedder
 from ragbench.llm import BudgetExceeded, OpenAICompatLLM, StubLLM
 from ragbench.obslog import StructuredLog
+from ragbench.rerank import OverlapReranker
 from ragbench.retrieve import Retriever
 
 
@@ -34,7 +35,7 @@ def test_healthz(client):
 
 
 def test_search_modes(client):
-    for mode in ("lexical", "vector", "hybrid"):
+    for mode in ("lexical", "vector", "hybrid", "bm25", "hybrid-bm25"):
         r = client.get("/search", params={"q": "durée légale du travail", "mode": mode, "limit": 3})
         assert r.status_code == 200
         res = r.json()["results"]
@@ -88,12 +89,41 @@ def test_healthz_reports_database_failure():
 def test_lexical_only_deployment_serves_lexical_and_answers_503_otherwise(indexed_conn):
     app = create_app(Retriever(indexed_conn, None), StubLLM(), AskConfig(min_evidence=-1.0))
     c = TestClient(app)
-    ok = c.get("/search", params={"q": "durée légale du travail", "mode": "lexical"})
-    assert ok.status_code == 200 and ok.json()["results"][0]["article_id"] == "A1"
-    for mode in ("vector", "hybrid"):
+    for mode in ("lexical", "bm25"):
+        ok = c.get("/search", params={"q": "durée légale du travail", "mode": mode})
+        assert ok.status_code == 200 and ok.json()["results"][0]["article_id"] == "A1"
+    for mode in ("vector", "hybrid", "hybrid-bm25"):
         r = c.get("/search", params={"q": "durée légale", "mode": mode})
         assert r.status_code == 503 and "no embedding model" in r.json()["detail"]
     assert c.post("/ask", json={"question": "Quelle est la durée légale ?"}).status_code == 503
+
+
+def test_an_index_without_bm25_statistics_answers_503_to_the_bm25_modes(indexed_conn):
+    retriever = Retriever(indexed_conn, HashEmbedder())
+    search = TestClient(create_app(retriever, StubLLM()))
+    ask = TestClient(create_app(retriever, StubLLM(), AskConfig(mode="bm25")))
+    indexed_conn.execute("COMMENT ON TABLE passages IS NULL")
+    try:
+        for r in (
+            search.get("/search", params={"q": "durée légale", "mode": "bm25"}),
+            search.get("/search", params={"q": "durée légale", "mode": "hybrid-bm25"}),
+            ask.post("/ask", json={"question": "Quelle est la durée légale ?"}),
+        ):
+            assert r.status_code == 503 and "BM25" in r.json()["detail"]
+    finally:
+        db.build_bm25(indexed_conn)  # the database is shared with the other tests
+
+
+def test_a_deployment_without_a_reranker_answers_503_to_the_rerank_modes(indexed_conn):
+    retriever = Retriever(indexed_conn, HashEmbedder())
+    search = TestClient(create_app(retriever, StubLLM()))
+    ask = TestClient(create_app(retriever, StubLLM(), AskConfig(mode="hybrid-rerank")))
+    for r in (
+        search.get("/search", params={"q": "durée légale", "mode": "vector-rerank"}),
+        search.get("/search", params={"q": "durée légale", "mode": "hybrid-bm25-rerank"}),
+        ask.post("/ask", json={"question": "Quelle est la durée légale ?"}),
+    ):
+        assert r.status_code == 503 and "no reranker" in r.json()["detail"]
 
 
 def test_ask_answers_429_when_the_spending_cap_is_reached(indexed_conn):
@@ -136,6 +166,28 @@ def test_the_api_reconnects_after_losing_its_database_connection(indexed_conn, f
     r.conn.close()
 
 
+@pytest.mark.parametrize(
+    "mode", ["bm25", "hybrid-bm25", "bm25-rerank", "hybrid-rerank", "hybrid-bm25-rerank"]
+)
+def test_the_new_modes_answer_503_on_a_cut_connection_then_use_the_new_one(indexed_conn, mode):
+    connect = _connector(indexed_conn)
+    r = Retriever(connect(), HashEmbedder(), reranker=OverlapReranker())
+    cfg = AskConfig(mode=mode, min_evidence=-1.0)
+    c = TestClient(create_app(r, StubLLM(), cfg, connect=connect), raise_server_exceptions=False)
+    requests = [
+        lambda: c.get("/search", params={"q": "durée légale du travail", "mode": mode}),
+        lambda: c.post("/ask", json={"question": "durée légale du travail"}),
+    ]
+    try:
+        for send in requests:
+            _kill(indexed_conn, r.conn)
+            failed = send()
+            assert failed.status_code == 503 and "database unavailable" in failed.json()["detail"]
+            assert send().status_code == 200
+    finally:
+        r.conn.close()
+
+
 def test_the_api_keeps_trying_while_the_database_is_down(indexed_conn):
     connect = _connector(indexed_conn)
     down = [True]
@@ -157,7 +209,7 @@ def test_serve_gives_the_api_a_way_to_reconnect(monkeypatch):
     import uvicorn
 
     seen = {}
-    monkeypatch.setattr(cli, "_retriever", lambda args: "retriever")
+    monkeypatch.setattr(cli, "_retriever", lambda args, modes: "retriever")
     monkeypatch.setattr(db, "connect", lambda data_dir: f"connection to {data_dir}")
     monkeypatch.setattr(api, "create_app", lambda *a, **kw: seen.update(kw))
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: None)

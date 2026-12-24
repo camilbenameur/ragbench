@@ -44,15 +44,49 @@ CREATE INDEX passages_new_article_idx ON passages_new (article_id);
 CREATE INDEX passages_new_display_num_idx ON passages_new (display_num);
 """
 
-# Readers are locked out from the DROP to the commit only, not while the new table loads.
+# BM25 statistics, derived from the lexemes that lexical search already uses (`passages.tsv`):
+# one row per (lexeme, passage) with its frequency and the passage length, one row per lexeme with
+# its idf. Stop words are left out, so they count neither in a score nor in a length.
+# `{source}` is the passages table they are computed from.
+BM25 = """
+CREATE TABLE bm25_postings_new AS
+    SELECT u.lexeme, p.passage_id, cardinality(u.positions)::real AS tf,
+           sum(cardinality(u.positions)) OVER (PARTITION BY p.passage_id)::real AS dl
+    FROM {source} p, unnest(p.tsv) AS u
+    WHERE ts_lexize('french_stem', u.lexeme) IS DISTINCT FROM '{}';
+CREATE INDEX bm25_postings_new_lexeme_idx ON bm25_postings_new (lexeme)
+    INCLUDE (passage_id, tf, dl);
+CREATE TABLE bm25_terms_new AS
+    SELECT lexeme, ln(1 + (n - df + 0.5) / (df + 0.5))::float8 AS idf, avgdl
+    FROM (SELECT lexeme, count(*) AS df FROM bm25_postings_new GROUP BY lexeme) AS t,
+         (SELECT count(*) AS n, avg(dl) AS avgdl
+          FROM (SELECT DISTINCT passage_id, dl FROM bm25_postings_new) AS d) AS s;
+ALTER TABLE bm25_terms_new ADD CONSTRAINT bm25_terms_new_pkey PRIMARY KEY (lexeme);
+ANALYZE bm25_postings_new;
+ANALYZE bm25_terms_new;
+"""
+
+# Readers are locked out from the DROP to the commit only, not while the new tables load. The old
+# tables are dropped in the order in which `retrieve.bm25` locks them, so the two cannot deadlock.
 SWAP = """
-DROP TABLE IF EXISTS passages;
+DROP TABLE IF EXISTS passages, bm25_terms, bm25_postings;
 ALTER TABLE passages_new RENAME TO passages;
 ALTER INDEX passages_new_pkey RENAME TO passages_pkey;
 ALTER INDEX passages_new_embedding_hnsw RENAME TO passages_embedding_hnsw;
 ALTER INDEX passages_new_tsv_gin RENAME TO passages_tsv_gin;
 ALTER INDEX passages_new_article_idx RENAME TO passages_article_idx;
 ALTER INDEX passages_new_display_num_idx RENAME TO passages_display_num_idx;
+"""
+
+BM25_DROP = """
+DROP TABLE IF EXISTS bm25_terms, bm25_postings;
+"""
+
+BM25_RENAME = """
+ALTER TABLE bm25_postings_new RENAME TO bm25_postings;
+ALTER INDEX bm25_postings_new_lexeme_idx RENAME TO bm25_postings_lexeme_idx;
+ALTER TABLE bm25_terms_new RENAME TO bm25_terms;
+ALTER INDEX bm25_terms_new_pkey RENAME TO bm25_terms_pkey;
 """
 
 _server = None  # keeps the embedded server alive until the process exits
@@ -111,10 +145,11 @@ def build_index(
     embeddings: np.ndarray,
     provenance: dict | None = None,
 ) -> None:
-    """Load a new table beside `passages` and swap it in, in one transaction: a failure leaves
-    the previous index as it was, and readers keep using it while the new one is built.
+    """Load new tables (passages and BM25 statistics) beside the current ones and swap them in,
+    in one transaction: a failure leaves the previous index as it was, and readers keep using it
+    while the new one is built.
 
-    `provenance` (what the embeddings were computed from) is kept as the comment of the table."""
+    `provenance` (what the embeddings were computed from) is kept in the comment of the table."""
     if len(passages) != len(embeddings):
         raise ValueError(f"{len(passages)} passages but {len(embeddings)} embeddings")
     conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
@@ -125,15 +160,49 @@ def build_index(
             for p, v in zip(passages, embeddings, strict=True):
                 cp.write_row([*(p[c] for c in COLUMNS), v])
         conn.execute(INDEXES)
-        if provenance:
-            comment = sql.Literal(json.dumps(provenance))
-            conn.execute(sql.SQL("COMMENT ON TABLE passages_new IS {}").format(comment))
         conn.execute("ANALYZE passages_new")
+        conn.execute(BM25.replace("{source}", "passages_new"))
+        _write_notes(conn, "passages_new", {**(provenance or {}), "bm25": True})
         conn.execute(SWAP)
+        conn.execute(BM25_RENAME)
+    conn.execute("VACUUM bm25_postings")  # the visibility map allows index-only scans
+
+
+def build_bm25(conn: psycopg.Connection) -> None:
+    """(Re)build the BM25 tables from the `passages` already loaded; no embeddings needed.
+
+    As for `build_index`, the new tables are built beside the current ones and swapped in."""
+    with conn.transaction():
+        conn.execute(BM25.replace("{source}", "passages"))
+        conn.execute(BM25_DROP)
+        conn.execute(BM25_RENAME)
+        _write_notes(conn, "passages", {**(passages_notes(conn) or {}), "bm25": True})
+    conn.execute("VACUUM bm25_postings")
+
+
+def _write_notes(conn: psycopg.Connection, table: str, notes: dict) -> None:
+    query = sql.SQL("COMMENT ON TABLE {} IS {}")
+    conn.execute(query.format(sql.Identifier(table), sql.Literal(json.dumps(notes))))
+
+
+def passages_notes(conn: psycopg.Connection) -> dict | None:
+    """What is recorded about the current `passages` table, in its comment: the provenance of the
+    embeddings, and `bm25` when the BM25 tables were built from it. The comment goes when the
+    table is dropped, even by a version that does not know the BM25 tables. `None` without a
+    table; `{}` for a table with no comment, or with one that this package did not write."""
+    table, comment = conn.execute(
+        "SELECT to_regclass('passages'), obj_description(to_regclass('passages'), 'pg_class')"
+    ).fetchone()
+    if table is None:
+        return None
+    try:
+        notes = json.loads(comment or "{}")
+    except json.JSONDecodeError:
+        return {}
+    return notes if isinstance(notes, dict) else {}
 
 
 def index_provenance(conn: psycopg.Connection) -> dict | None:
-    """What `build_index` recorded about the current table, if anything."""
-    query = "SELECT obj_description(to_regclass('passages'), 'pg_class')"
-    (comment,) = conn.execute(query).fetchone()
-    return json.loads(comment) if comment else None
+    """What `build_index` recorded about the embeddings of the current table, if anything."""
+    notes = passages_notes(conn) or {}
+    return {k: v for k, v in notes.items() if k != "bm25"} or None

@@ -1,12 +1,15 @@
+import json
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
 import psycopg
 import pytest
 
-from ragbench import db
+from ragbench import db, retrieve
 from ragbench.embed import HashEmbedder
 
 
@@ -66,6 +69,97 @@ def test_a_rebuilt_index_keeps_the_same_index_names(built, passages):
         "passages_article_idx",
         "passages_display_num_idx",
     }
+
+
+def test_bm25_readers_see_the_previous_index_while_the_new_one_loads(built, fresh_db, passages):
+    conn, emb = built
+    reader = _connect(fresh_db)
+    reader.execute("SET statement_timeout = '5s'")  # a reader that is locked out fails here
+    query = "salarié cadres santé"  # A4 and A5 are in the old index only
+    before = retrieve.bm25(reader, query)
+    seen = []
+
+    class Probed(list):
+        def __iter__(self):
+            for i, p in enumerate(list.__iter__(self)):
+                if i == 1:
+                    seen.append(retrieve.bm25(reader, query))
+                yield p
+
+    db.build_index(conn, Probed(passages[:3]), emb[:3])
+    assert seen == [before] and {"A4#0", "A5#0"} <= {h.passage_id for h in before}
+    after = retrieve.bm25(reader, query)
+    assert {h.passage_id for h in after} == {"A1#0", "A2#0", "A3#0"}
+    reader.close()
+
+
+@pytest.mark.parametrize("held", ["passages", "bm25_terms"])
+@pytest.mark.parametrize("prepare_threshold", [None, 0], ids=["parsed", "prepared"])
+def test_a_bm25_search_locks_the_tables_in_the_order_the_rebuild_drops_them(
+    built, fresh_db, prepare_threshold, held
+):
+    conn, _ = built
+    reader = _connect(fresh_db)
+    # psycopg prepares a query it has run a few times, and PostgreSQL then locks in another order
+    reader.prepare_threshold = prepare_threshold
+    hits = retrieve.bm25(reader, "salarié")
+    pid = reader.info.backend_pid
+    search = threading.Thread(target=lambda: seen.append(retrieve.bm25(reader, "salarié")))
+    seen = []
+    locks = {}
+    with conn.transaction():
+        conn.execute(f"LOCK TABLE {held} IN ACCESS EXCLUSIVE MODE")
+        search.start()
+        for _ in range(500):
+            query = (
+                "SELECT c.relname, l.granted FROM pg_locks l JOIN pg_class c ON c.oid = l.relation"
+                " WHERE l.pid = %s AND c.relname IN ('passages', 'bm25_terms', 'bm25_postings')"
+            )
+            locks = dict(conn.execute(query, (pid,)).fetchall())
+            if False in locks.values():
+                break
+            time.sleep(0.01)
+    search.join()
+    reader.close()
+    # waiting for `passages`, it holds nothing; waiting for a BM25 table, it already holds it
+    waiting = {"passages": False} if held == "passages" else {"passages": True, held: False}
+    assert locks == waiting
+    assert seen == [hits]
+
+
+def test_a_rebuild_that_fails_on_bm25_keeps_the_previous_index(built, passages, monkeypatch):
+    conn, emb = built
+    provenance = {"model": "m", "revision": "r", "passages_sha256": "s"}
+    db.build_index(conn, passages, emb, provenance)
+    before = retrieve.bm25(conn, "salarié travail")
+    monkeypatch.setattr(db, "BM25", db.BM25 + "SELECT 1 / 0;")
+    with pytest.raises(psycopg.errors.DivisionByZero):
+        db.build_index(conn, passages[:3], emb[:3])
+    assert _count(conn) == 5 and db.index_provenance(conn) == provenance
+    assert retrieve.bm25(conn, "salarié travail") == before
+
+
+def test_rebuilding_the_bm25_tables_keeps_their_index_names_and_the_provenance(built):
+    conn, _ = built
+    provenance = {"model": "m", "revision": "r", "passages_sha256": "s"}
+    conn.execute(f"COMMENT ON TABLE passages IS '{json.dumps(provenance)}'")  # no BM25 mark
+    assert db.index_provenance(conn) == provenance
+    with pytest.raises(retrieve.NoBM25, match="--bm25-only"):
+        retrieve.bm25(conn, "salarié")
+    db.build_bm25(conn)
+    db.build_bm25(conn)  # a second swap would fail on an index that kept its temporary name
+    assert db.index_provenance(conn) == provenance and retrieve.bm25(conn, "salarié")
+    names = conn.execute("SELECT indexname FROM pg_indexes WHERE tablename LIKE 'bm25%'")
+    assert {r[0] for r in names} == {"bm25_postings_lexeme_idx", "bm25_terms_pkey"}
+
+
+@pytest.mark.parametrize("comment", ["bm25", "[1]", "not JSON"])
+def test_a_comment_that_this_version_did_not_write_is_no_mark_and_no_provenance(built, comment):
+    conn, _ = built
+    conn.execute(f"COMMENT ON TABLE passages IS '{comment}'")
+    assert db.index_provenance(conn) is None
+    with pytest.raises(retrieve.NoBM25, match="--bm25-only"):
+        retrieve.bm25(conn, "salarié")
 
 
 def test_a_failed_copy_keeps_the_previous_index(indexed_conn, passages):

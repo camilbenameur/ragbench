@@ -15,7 +15,8 @@ from ragbench.answer import (
 from ragbench.embed import HashEmbedder
 from ragbench.llm import LLMResult, StubLLM, Usage
 from ragbench.obslog import StructuredLog
-from ragbench.retrieve import Hit, Retriever, lexical
+from ragbench.rerank import OverlapReranker
+from ragbench.retrieve import MODES, Hit, Retriever, lexical
 
 P = [
     {
@@ -217,8 +218,10 @@ def test_evidence_is_the_best_cosine_of_the_vector_side_in_every_mode(retriever,
     )
     lex_top = lexical(retriever.conn, QUESTION)[0].score
     assert best != pytest.approx(lex_top)  # a ts_rank value would not pass for a cosine
-    for mode in ("lexical", "vector", "hybrid"):
-        _, evidence = retrieve_with_evidence(retriever, QUESTION, 5, mode)
+    retriever.reranker = OverlapReranker()  # its scores must not pass for cosines either
+    for mode in MODES:
+        hits, evidence = retrieve_with_evidence(retriever, QUESTION, 5, mode)
+        assert hits == retriever.search(QUESTION, mode, 5)
         assert evidence == pytest.approx(best, abs=1e-6)
 
 

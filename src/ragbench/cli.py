@@ -9,12 +9,15 @@ import statistics
 import sys
 import time
 from collections import Counter
+from collections.abc import Iterable
 from contextlib import nullcontext
 from pathlib import Path
 
 from . import embed as embed_mod
 from . import fetch as fetch_mod
 from . import questions as qmod
+from . import rerank as rerank_mod
+from . import retrieve as retrieve_mod
 from .chunk import chunk_all
 from .parse import load_articles
 
@@ -22,6 +25,13 @@ DEFAULT_LOCK = Path("corpus.lock.json")
 DEFAULT_DATA = Path("data")
 DEFAULT_QUESTIONS = Path("evals/questions.jsonl")
 DEFAULT_RESULTS = Path("evals/results")
+
+
+def positive_int(text: str) -> int:
+    n = int(text)
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {n}")
+    return n
 
 
 def corpus_stats(articles, passages) -> dict:
@@ -111,6 +121,14 @@ def cmd_embed(args) -> int:
 def cmd_index(args) -> int:
     from . import db
 
+    if args.bm25_only:
+        conn = db.connect(args.data)
+        if conn.execute("SELECT to_regclass('passages')").fetchone()[0] is None:
+            print("no `passages` table here: run `ragbench index` first", file=sys.stderr)
+            return 1
+        db.build_bm25(conn)
+        print("rebuilt the BM25 tables from the indexed passages")
+        return 0
     passages = embed_mod.load_passages(_passages_path(args))
     emb = embed_mod.load_cache(_passages_path(args), _cache_dir(args))
     conn = db.connect(args.data)
@@ -120,19 +138,34 @@ def cmd_index(args) -> int:
     return 0
 
 
-def _retriever(args, need_embedder: bool = True):
-    need_embedder = need_embedder and not getattr(args, "lexical_only", False)
+def _retriever(args, modes: Iterable[str] = ("hybrid",)):
+    """A retriever holding only the models that `modes` need (`hybrid` is what `ask` uses)."""
     from . import db
-    from .retrieve import Retriever
 
-    emb = None
-    if need_embedder:
+    specs = [retrieve_mod.mode_spec(m) for m in modes]
+    emb = reranker = None
+    if any("vector" in s.rankers for s in specs):
         emb = (
             embed_mod.HashEmbedder()
             if args.fake_embedder
             else embed_mod.E5Embedder(threads=args.threads)
         )
-    return Retriever(db.connect(args.data), emb, rrf_k=args.rrf_k)
+    if any(s.rerank for s in specs):
+        reranker = (
+            rerank_mod.OverlapReranker()
+            if args.fake_embedder
+            else rerank_mod.CrossEncoderReranker(threads=args.threads)
+        )
+    return retrieve_mod.Retriever(
+        db.connect(args.data),
+        emb,
+        rrf_k=args.rrf_k,
+        candidates=args.candidates,
+        bm25_k1=args.bm25_k1,
+        bm25_b=args.bm25_b,
+        reranker=reranker,
+        rerank_depth=args.rerank_depth,
+    )
 
 
 def _print_hits(hits, n: int = 10) -> None:
@@ -144,7 +177,7 @@ def _print_hits(hits, n: int = 10) -> None:
 
 
 def cmd_search(args) -> int:
-    r = _retriever(args, need_embedder=args.mode != "lexical")
+    r = _retriever(args, [args.mode])
     _print_hits(r.search(" ".join(args.words), args.mode, limit=args.limit), args.limit)
     return 0
 
@@ -245,7 +278,7 @@ def cmd_eval(args) -> int:
         print("no question to evaluate", file=sys.stderr)
         return 1
     modes = args.modes.split(",")
-    r = _retriever(args, need_embedder=any(m != "lexical" for m in modes))
+    r = _retriever(args, modes)
     built = db.index_provenance(r.conn)
     if built is None:
         print("warning: the index records no provenance; run `ragbench index`", file=sys.stderr)
@@ -262,6 +295,11 @@ def cmd_eval(args) -> int:
         "embedding_revision": getattr(r.embedder, "revision", None),
         "rrf_k": args.rrf_k,
         "candidates": r.candidates,
+        "bm25_k1": r.bm25_k1,
+        "bm25_b": r.bm25_b,
+        "reranker": r.reranker.name if r.reranker else None,
+        "reranker_revision": getattr(r.reranker, "revision", None),
+        "rerank_depth": r.rerank_depth if r.reranker else None,
         "corpus": corpus,
         "index": built,
         "questions_file": str(args.questions),
@@ -408,7 +446,7 @@ def cmd_retrieve(args) -> int:
     if not qs:
         print("no question to retrieve for", file=sys.stderr)
         return 1
-    r = _retriever(args)
+    r = _retriever(args, [args.mode, "vector"])  # the evidence score needs the vector side
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w", encoding="utf-8") as f:
         for q in qs:
@@ -568,8 +606,9 @@ def cmd_serve(args) -> int:
     from .api import create_app
 
     llm, pricing = _make_llm(args)
+    modes = ["lexical"] if args.lexical_only else ["hybrid"]
     app = create_app(
-        _retriever(args),
+        _retriever(args, modes),
         llm,
         _ask_config(args, pricing),
         _sink(args),
@@ -647,10 +686,32 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--max-tokens", type=int, default=400)
     q.set_defaults(func=cmd_parse)
 
-    def retrieval_opts(sp):
-        sp.add_argument("--rrf-k", type=int, default=60)
+    def retrieval_opts(sp, bm25=True, rerank=True):
+        """Options of the retriever. A command only offers those that one of its modes can use."""
+        sp.add_argument("--rrf-k", type=int, default=retrieve_mod.DEFAULT_RRF_K)
+        if bm25:
+            sp.add_argument("--bm25-k1", type=float, default=retrieve_mod.DEFAULT_BM25_K1)
+            sp.add_argument("--bm25-b", type=float, default=retrieve_mod.DEFAULT_BM25_B)
+        sp.add_argument(
+            "--candidates",
+            type=positive_int,
+            default=retrieve_mod.DEFAULT_CANDIDATES,
+            help="passages taken from each first-stage ranker",
+        )
+        if rerank:
+            sp.add_argument(
+                "--rerank-depth",
+                type=positive_int,
+                default=retrieve_mod.DEFAULT_RERANK_DEPTH,
+                help="passages read by the cross-encoder in the *-rerank modes",
+            )
         sp.add_argument("--threads", type=int, default=None)
         sp.add_argument("--fake-embedder", action="store_true", help=argparse.SUPPRESS)
+        sp.set_defaults(
+            bm25_k1=retrieve_mod.DEFAULT_BM25_K1,
+            bm25_b=retrieve_mod.DEFAULT_BM25_B,
+            rerank_depth=retrieve_mod.DEFAULT_RERANK_DEPTH,
+        )
 
     e = sub.add_parser("embed", help="compute passage embeddings (one shard, or merge shards)")
     e.add_argument("--shard", default="1/1", help="i/n, i from 1 to n")
@@ -658,10 +719,15 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--threads", type=int, default=None)
     e.set_defaults(func=cmd_embed)
     ix = sub.add_parser("index", help="load passages and embeddings into Postgres, build indexes")
+    ix.add_argument(
+        "--bm25-only",
+        action="store_true",
+        help="only rebuild the BM25 tables of a database that already holds the passages",
+    )
     ix.set_defaults(func=cmd_index)
     s_ = sub.add_parser("search", help="search passages in one retrieval mode")
     s_.add_argument("words", nargs="+")
-    s_.add_argument("--mode", choices=["lexical", "vector", "hybrid"], default="hybrid")
+    s_.add_argument("--mode", choices=list(retrieve_mod.MODES), default="hybrid")
     s_.add_argument("--limit", type=int, default=10)
     retrieval_opts(s_)
     s_.set_defaults(func=cmd_search)
@@ -728,8 +794,9 @@ def main(argv: list[str] | None = None) -> int:
             help="read the API key from the emulator's Secrets Manager",
         )
 
-    def generation_opts(sp):
-        retrieval_opts(sp)
+    def generation_opts(sp, bm25=False):
+        # No reranker here: `ask` and `answer-eval` run `hybrid`, and `serve` loads none.
+        retrieval_opts(sp, bm25=bm25, rerank=False)
         llm_opts(sp)
         sp.add_argument(
             "--log-to-dynamodb",
@@ -740,7 +807,7 @@ def main(argv: list[str] | None = None) -> int:
     rt = sub.add_parser("retrieve", help="retrieve passages for a question file, write contexts")
     rt.add_argument("--questions", type=Path, default=DEFAULT_QUESTIONS)
     rt.add_argument("--split", choices=list(qmod.SPLITS))
-    rt.add_argument("--mode", choices=["lexical", "vector", "hybrid"], default="hybrid")
+    rt.add_argument("--mode", choices=list(retrieve_mod.MODES), default="hybrid")
     rt.add_argument("--passages", type=int, default=5)
     rt.add_argument("--out", type=Path, required=True, help="contexts file (JSONL)")
     retrieval_opts(rt)
@@ -773,9 +840,9 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument(
         "--lexical-only",
         action="store_true",
-        help="load no embedding model: only /search?mode=lexical works, vector, hybrid and /ask answer 503",
+        help="load no embedding model: only /search with mode=lexical or bm25 works, the rest answers 503",
     )
-    generation_opts(sv)
+    generation_opts(sv, bm25=True)  # /search takes mode=bm25 and hybrid-bm25
     sv.set_defaults(func=cmd_serve)
     aw = sub.add_parser("aws", help="local-emulator storage and queue (needs AWS_ENDPOINT_URL)")
     aws_sub = aw.add_subparsers(dest="acmd", required=True)

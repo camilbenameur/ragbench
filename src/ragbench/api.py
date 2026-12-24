@@ -21,9 +21,12 @@ from . import __version__
 from .answer import AskConfig, ask, hit_to_passage
 from .llm import LLM, BudgetExceeded, provider_errors
 from .obslog import StructuredLog, question_fingerprint
-from .retrieve import MODES, NoEmbedder, Retriever
+from .retrieve import MODES, NoBM25, NoEmbedder, NoReranker, Retriever
 
-NO_EMBEDDER_MESSAGE = "this deployment has no embedding model: only mode=lexical is available"
+NO_EMBEDDER_MESSAGE = (
+    "this deployment has no embedding model: only mode=lexical and mode=bm25 are available"
+)
+NO_RERANKER_MESSAGE = "this deployment has no reranker: the *-rerank modes are not available"
 LLM_FAILED_MESSAGE = "the model server failed to answer"
 
 
@@ -93,6 +96,10 @@ def create_app(
                 log.set(error=type(e).__name__)
             if isinstance(e, NoEmbedder):
                 raise HTTPException(status_code=503, detail=NO_EMBEDDER_MESSAGE) from e
+            if isinstance(e, NoBM25):
+                raise HTTPException(status_code=503, detail=str(e)) from e
+            if isinstance(e, NoReranker):
+                raise HTTPException(status_code=503, detail=NO_RERANKER_MESSAGE) from e
             raise
         finally:
             if log:
@@ -114,6 +121,10 @@ def create_app(
             raise HTTPException(status_code=429, detail=str(e)) from e
         except NoEmbedder as e:
             raise HTTPException(status_code=503, detail=NO_EMBEDDER_MESSAGE) from e
+        except NoBM25 as e:
+            raise HTTPException(status_code=503, detail=str(e)) from e
+        except NoReranker as e:
+            raise HTTPException(status_code=503, detail=NO_RERANKER_MESSAGE) from e
         except provider_errors() as e:
             # names the server and may quote its reply: for the operator, not the client
             server = getattr(e, "llm_url", llm.name)

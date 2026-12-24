@@ -29,9 +29,9 @@ from dataclasses import dataclass, field
 
 from .llm import LLM, Pricing, Usage
 from .obslog import RequestLog, StructuredLog, question_fingerprint
-from .retrieve import DEFAULT_RRF_K, Hit, Retriever, lexical, rrf, vector
+from .retrieve import Hit, Retriever, mode_spec
 
-# Best cosine below which the system abstains. Uncalibrated: read off the 10 dev questions
+# Best cosine below which the system abstains. Uncalibrated: read off the first 10 dev questions
 # (answerable 0.886-0.908, unanswerable 0.820 and 0.853).
 DEFAULT_MIN_EVIDENCE = 0.87
 DEFAULT_PASSAGES = 5
@@ -239,18 +239,11 @@ def retrieve_with_evidence(
     retriever: Retriever, question: str, limit: int, mode: str = "hybrid"
 ) -> tuple[list[Hit], float | None]:
     """Ranking in `mode`, plus the best cosine similarity of the vector side (the evidence score)."""
-    qvec = retriever._qvec(question)
-    vec = vector(retriever.conn, qvec, retriever.candidates)
-    lex = lexical(retriever.conn, question, retriever.candidates)
-    if mode == "hybrid":
-        hits = rrf([lex, vec], retriever.rrf_k or DEFAULT_RRF_K)[:limit]
-    elif mode == "vector":
-        hits = vec[:limit]
-    elif mode == "lexical":
-        hits = lex[:limit]
-    else:
-        raise ValueError(f"unknown retrieval mode {mode!r}")
-    return hits, (vec[0].score if vec else None)
+    spec = mode_spec(mode)
+    needed = dict.fromkeys((*spec.rankers, "vector"))
+    rankings = {r: retriever.rank(question, r) for r in needed}
+    best = rankings["vector"][0].score if rankings["vector"] else None
+    return retriever.combine(question, spec, rankings, limit), best
 
 
 def decide(raw: str, passages: list[dict]) -> tuple[str, Parsed | None, list[str]]:

@@ -98,7 +98,9 @@ def summarise(
             entry[m] = {"mean": statistics.fmean(vals) if vals else None, "ci95": ci}
         summary[mode] = entry
     pairs = []
-    for a, b in itertools.combinations([m for m in MODES if m in per_mode], 2):
+    # Known modes in the order of MODES, so that the order of `--modes` does not flip a sign.
+    order = [m for m in MODES if m in per_mode] + [m for m in per_mode if m not in MODES]
+    for a, b in itertools.combinations(order, 2):
         ra = {r["id"]: r for r in per_mode[a]}
         rb = {r["id"]: r for r in per_mode[b]}
         ids = sorted(ra.keys() & rb.keys())
@@ -175,6 +177,15 @@ def render_markdown(r: dict) -> str:
         + (f" @ {r['embedding_revision'][:12]}" if r.get("embedding_revision") else "")
         + f"; RRF k = {r['rrf_k']}; "
         f"candidates per ranker = {r['candidates']}",
+        *([f"- BM25 k1 = {r['bm25_k1']}, b = {r['bm25_b']}"] if "bm25_k1" in r else []),
+        *(
+            [
+                f"- reranker: {r['reranker']} @ {(r.get('reranker_revision') or 'n/a')[:12]}; "
+                f"depth = {r['rerank_depth']} passages"
+            ]
+            if r.get("reranker")
+            else []
+        ),
         f"- corpus lock: {r.get('corpus', 'n/a')}; code commit: {r['git_commit']}",
     ]
     if r.get("machine"):
@@ -202,7 +213,7 @@ def render_markdown(r: dict) -> str:
         )
     L += [
         "",
-        "Latency covers the whole query (query embedding included for vector and hybrid).",
+        "Latency covers the whole query (query embedding included for the vector and hybrid modes).",
         "",
     ]
     L += [

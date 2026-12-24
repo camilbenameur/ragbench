@@ -56,6 +56,34 @@ def test_pairs_use_only_questions_scored_in_both_modes():
     assert {p["n"] for p in pairs} == {2}
 
 
+def test_modes_outside_the_published_three_are_paired_too():
+    per_mode = {"vector": rows([1, 0]), "another-mode": rows([1, 1])}
+    _, pairs = evaluate.summarise(per_mode, n_boot=100)
+    assert {(p["a"], p["b"]) for p in pairs} == {("vector", "another-mode")}
+
+
+def test_the_order_of_the_modes_asked_for_does_not_flip_the_differences():
+    per_mode = {"bm25": rows([1, 1]), "lexical": rows([1, 0])}
+    _, pairs = evaluate.summarise(per_mode, n_boot=100)
+    first = pairs[0]
+    assert (first["a"], first["b"], first["diff_a_minus_b"]) == ("lexical", "bm25", -0.5)
+
+
+def test_the_report_records_the_bm25_parameters():
+    meta = {"embedding_model": "x", "rrf_k": 60, "candidates": 100, "bm25_k1": 1.2, "bm25_b": 0.75}
+    rep = evaluate.build_report([q("llm-drafted", "test")], {"bm25": rows([1])}, meta, n_boot=50)
+    assert "BM25 k1 = 1.2, b = 0.75" in evaluate.render_markdown(rep)
+
+
+def test_the_report_names_the_reranker_its_revision_and_its_depth():
+    rep = evaluate.build_report([q("llm-drafted", "test")], {"bm25": rows([1])}, {}, n_boot=50)
+    rep.update(embedding_model="x", rrf_k=60, candidates=100)
+    rep.update(reranker=None, reranker_revision=None, rerank_depth=None)
+    assert "reranker" not in evaluate.render_markdown(rep)
+    rep.update(reranker="ce", reranker_revision="a" * 40, rerank_depth=30)
+    assert "- reranker: ce @ aaaaaaaaaaaa; depth = 30 passages" in evaluate.render_markdown(rep)
+
+
 def q(author, split):
     return Question("x1", "une question ?", ["A"], True, author, split)
 
@@ -144,7 +172,7 @@ def test_eval_records_the_postgresql_and_pgvector_versions(
         "answerable": True, "author": "human", "split": "test",
     }  # fmt: skip
     questions.write_text(json.dumps(question) + "\n")
-    monkeypatch.setattr(cli, "_retriever", lambda args, **kw: Retriever(indexed_conn))
+    monkeypatch.setattr(cli, "_retriever", lambda args, modes: Retriever(indexed_conn))
     out = tmp_path / "results"
     argv = ["--data", str(tmp_path), "eval", "--questions", str(questions), "--modes", "lexical"]
     assert cli.main([*argv, "--out", str(out), "--bootstrap", "10"]) == 0
