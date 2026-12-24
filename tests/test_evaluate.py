@@ -60,6 +60,13 @@ def test_modes_outside_the_published_three_are_paired_too():
     assert {(p["a"], p["b"]) for p in pairs} == {("vector", "another-mode")}
 
 
+def test_the_order_of_the_modes_asked_for_does_not_flip_the_differences():
+    per_mode = {"bm25": rows([1, 1]), "lexical": rows([1, 0])}
+    _, pairs = evaluate.summarise(per_mode, n_boot=100)
+    first = pairs[0]
+    assert (first["a"], first["b"], first["diff_a_minus_b"]) == ("lexical", "bm25", -0.5)
+
+
 def test_the_report_records_the_bm25_parameters():
     meta = {"embedding_model": "x", "rrf_k": 60, "candidates": 100, "bm25_k1": 1.2, "bm25_b": 0.75}
     rep = evaluate.build_report([q("llm-drafted", "test")], {"bm25": rows([1])}, meta, n_boot=50)

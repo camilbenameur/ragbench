@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import metrics
 from .questions import Question
-from .retrieve import Retriever, to_articles
+from .retrieve import MODES, Retriever, to_articles
 
 KS = (1, 5, 10)
 METRIC_NAMES = [*(f"recall@{k}" for k in KS), "mrr@10"]
@@ -88,7 +88,9 @@ def summarise(
             entry[m] = {"mean": statistics.fmean(vals) if vals else float("nan"), "ci95": [lo, hi]}
         summary[mode] = entry
     pairs = []
-    for a, b in itertools.combinations(per_mode, 2):
+    # Known modes in the order of MODES, so that the order of `--modes` does not flip a sign.
+    order = [m for m in MODES if m in per_mode] + [m for m in per_mode if m not in MODES]
+    for a, b in itertools.combinations(order, 2):
         ra = {r["id"]: r for r in per_mode[a]}
         rb = {r["id"]: r for r in per_mode[b]}
         ids = sorted(ra.keys() & rb.keys())
