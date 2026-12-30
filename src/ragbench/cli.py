@@ -441,6 +441,7 @@ def _upload_reports(args, *paths: Path) -> None:
 def cmd_retrieve(args) -> int:
     """Retrieval only: write the passages and the evidence score of each question to a JSONL file."""
     from .answer import hit_to_passage, retrieve_with_evidence
+    from .answer_eval import recording
 
     ids = {json.loads(line)["article_id"] for line in _passages_path(args).open(encoding="utf-8")}
     qs = qmod.load(args.questions, ids)
@@ -451,8 +452,7 @@ def cmd_retrieve(args) -> int:
         return 1
     r = _retriever(args, [args.mode, "vector"])  # the evidence score needs the vector side
     retrieval = r.settings(args.mode)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open("w", encoding="utf-8") as f:
+    with recording(args.out) as add:
         for q in qs:
             hits, evidence = retrieve_with_evidence(r, q.question, args.passages, args.mode)
             rec = {
@@ -467,7 +467,7 @@ def cmd_retrieve(args) -> int:
                 "passages": [hit_to_passage(h) for h in hits],
                 "retrieval": retrieval,
             }
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            add(rec)
     print(f"wrote {len(qs)} contexts to {args.out}")
     return 0
 
@@ -475,7 +475,7 @@ def cmd_retrieve(args) -> int:
 def cmd_answer(args) -> int:
     """Generation only, from contexts written by `retrieve`: gate, model, citation check."""
     from .answer import AskConfig, answer_from_context
-    from .answer_eval import answer_fields
+    from .answer_eval import answer_fields, recording
     from .obslog import RequestLog, question_fingerprint
 
     contexts = [json.loads(line) for line in args.contexts.open(encoding="utf-8") if line.strip()]
@@ -495,9 +495,8 @@ def cmd_answer(args) -> int:
         )
         generation["passages"] = held
     sink = _sink(args)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
     counts: Counter = Counter()
-    with args.out.open("w", encoding="utf-8") as f:
+    with recording(args.out) as add:
         for c in contexts:
             log = RequestLog(sink, "answer")
             log.set(**question_fingerprint(c["question"]), llm=llm.name)
@@ -511,7 +510,7 @@ def cmd_answer(args) -> int:
             log.close()
             rec = {**c, **answer_fields(a, llm.name), "generation": generation}
             rec.update(status=a.status, answer=a.answer, citations=a.citations, problems=a.problems)
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            add(rec)
             counts[a.status] += 1
     n = len(contexts)
     refused = counts["refused_no_evidence"] + counts["refused_by_model"]

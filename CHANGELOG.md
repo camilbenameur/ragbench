@@ -39,7 +39,8 @@ The recorded answers were not generated again.
   `--extra-body` that the cap cannot count.
 - `eval` refuses an index built from other passages or another model. `embed --merge` refuses
   shards of other inputs. `embed` with a single shard merges it at once.
-- `answer-eval --record` writes to `<file>.partial` and renames it once the run has finished.
+- `answer-eval --record`, `retrieve --out` and `answer --out` write to `<file>.partial` and rename
+  it once the run has finished, so a run that fails leaves the previous file as it was.
 - A replay uses the evidence gate stored in the records.
 - A request for an answer retries a 429, a 5xx or a failed connection twice, after 2 s and 8 s.
 - `POST /ask` answers 502 when the model server fails.

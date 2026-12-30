@@ -1,19 +1,20 @@
-"""`answer-eval --record` keeps what was already answered when a run stops half way."""
+"""A run that stops half way keeps what it did apart, and leaves the previous file alone."""
 
 import json
+import os
+from pathlib import Path
 
 import pytest
 
 from ragbench import answer_eval as ae
 from ragbench import cli, llm
+from ragbench.embed import HashEmbedder
 from ragbench.retrieve import Retriever
 
 
 @pytest.fixture
 def command(tmp_path, passages, indexed_conn, monkeypatch):
     """Arguments of a live `answer-eval --record` run on three questions, and the record path."""
-    from ragbench.embed import HashEmbedder
-
     proc = tmp_path / "processed"
     proc.mkdir()
     (proc / "passages.jsonl").write_text("".join(json.dumps(p) + "\n" for p in passages))
@@ -65,3 +66,48 @@ def test_a_complete_run_leaves_only_the_record(command):
     assert cli.main(argv) == 0
     assert [r["id"] for r in ae.read_records(record)] == ["q0", "q1", "q2"]
     assert list(record.parent.iterdir()) == [record]
+
+
+def failing_on_call(monkeypatch, cls, name, n):
+    real = getattr(cls, name)
+    calls = []
+
+    def fails(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == n:
+            raise RuntimeError("answered HTTP 500")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cls, name, fails)
+
+
+@pytest.mark.parametrize("name", ["retrieve", "answer"])
+def test_a_failed_rerun_leaves_the_previous_file_as_it_was(
+    command, monkeypatch, indexed_conn, name
+):
+    argv, record = command
+    data, questions = argv[1], argv[4]
+    contexts, answers = record.with_name("contexts.jsonl"), record.with_name("answers.jsonl")
+    retrieve = ["--data", data, "retrieve", "--questions", questions, "--out", str(contexts)]
+    answer = ["answer", "--contexts", str(contexts), "--min-evidence", "-1", "--out", str(answers)]
+    monkeypatch.setattr(cli, "_retriever", lambda a, m: Retriever(indexed_conn, HashEmbedder()))
+    assert cli.main(retrieve) == 0 and cli.main(answer) == 0
+    rerun, out = (retrieve, contexts) if name == "retrieve" else (answer, answers)
+    before = out.read_text()
+    if name == "retrieve":
+        failing_on_call(monkeypatch, Retriever, "rank", 5)  # two rankers per question
+    else:
+        failing_on_call(monkeypatch, llm.StubLLM, "complete", 3)
+    with pytest.raises(RuntimeError, match="HTTP 500"):
+        cli.main(rerun)
+    assert out.read_text() == before
+    assert [r["id"] for r in ae.read_records(out.with_name(out.name + ".partial"))] == ["q0", "q1"]
+
+
+def test_an_output_that_is_not_a_file_is_written_to_directly(tmp_path):
+    with ae.recording(Path(os.devnull)) as add:  # no `/dev/null.partial` to create
+        add({"id": "q0"})
+    target, link = tmp_path / "target.jsonl", tmp_path / "link.jsonl"
+    link.symlink_to(target)
+    ae.write_records([{"id": "q0"}], link)
+    assert link.is_symlink() and ae.read_records(target) == [{"id": "q0"}]

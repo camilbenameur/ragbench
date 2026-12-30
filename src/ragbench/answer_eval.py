@@ -213,10 +213,12 @@ def recording(path: Path) -> Iterator[Callable[[dict], None]]:
     """Yield a function that appends one record to `<path>.partial` at once.
 
     The file takes the name `path` only if the block ends without an error, so the answers of an
-    interrupted run are kept but are not mistaken for a full run.
+    interrupted run are kept but are not mistaken for a full run. A link, a device or a pipe
+    (`/dev/stdout`) is written to directly: there is no file to replace.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(path.name + ".partial")
+    direct = path.is_symlink() or (path.exists() and not path.is_file())
+    partial = path if direct else path.with_name(path.name + ".partial")
     with partial.open("w", encoding="utf-8") as f:
 
         def add(rec: dict) -> None:
@@ -224,7 +226,8 @@ def recording(path: Path) -> Iterator[Callable[[dict], None]]:
             f.flush()
 
         yield add
-    partial.replace(path)
+    if not direct:
+        partial.replace(path)
 
 
 def write_records(records: list[dict], path: Path) -> None:
