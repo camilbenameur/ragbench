@@ -278,6 +278,9 @@ def cmd_eval(args) -> int:
         print("no question to evaluate", file=sys.stderr)
         return 1
     modes = args.modes.split(",")
+    # the code and the corpus of this run, read before a commit or a `fetch` can change them
+    commit = ev.git_commit()
+    lock = json.loads(args.lock.read_text(encoding="utf-8")) if args.lock.exists() else {}
     r = _retriever(args, modes)
     built = db.index_provenance(r.conn)
     if built is None:
@@ -288,9 +291,9 @@ def cmd_eval(args) -> int:
     elif r.embedder and not built["revision"]:
         print("warning: the index records no model revision", file=sys.stderr)
     per_mode = {m: ev.run_mode(r, qs, m) for m in modes}
-    lock = json.loads(args.lock.read_text(encoding="utf-8")) if args.lock.exists() else {}
     corpus = ", ".join(f"{e['package']}@{e['version']}" for e in lock.get("sources", [])) or "n/a"
     meta = {
+        "git_commit": commit,
         "embedding_model": r.embedder.name if r.embedder else "n/a",
         "embedding_revision": getattr(r.embedder, "revision", None),
         "rrf_k": args.rrf_k,
@@ -531,6 +534,7 @@ def cmd_ask(args) -> int:
 def cmd_answer_eval(args) -> int:
     from . import answer_eval as ae
     from .answer import DEFAULT_MIN_EVIDENCE
+    from .evaluate import git_commit
 
     if args.recorded:
         if args.record:
@@ -575,13 +579,14 @@ def cmd_answer_eval(args) -> int:
         if not qs:
             print("no question to evaluate", file=sys.stderr)
             return 1
+        commit = git_commit()  # the code that runs: a commit made during the run is not it
         llm, pricing = _make_llm(args)
         r = _retriever(args)
         with ae.recording(args.record) if args.record else nullcontext() as add:
             records = ae.run_live(
                 qs, r, llm, _ask_config(args, pricing), _sink(args), generation_settings(args), add
             )
-        meta = {"source": f"live: {args.questions}"}
+        meta = {"source": f"live: {args.questions}", "git_commit": commit}
         if args.record:
             print(f"wrote {args.record}")
     report = ae.build_report(records, args.min_evidence, meta)

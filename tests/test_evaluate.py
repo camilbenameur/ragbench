@@ -1,4 +1,5 @@
 import json
+import subprocess
 import time
 
 import pytest
@@ -185,3 +186,55 @@ def test_eval_records_the_postgresql_and_pgvector_versions(
     assert report["database"] == {"postgresql": server, "pgvector": pgvector}
     text = next(out.glob("*.md")).read_text()
     assert f"- database: PostgreSQL {server}, pgvector {pgvector}" in text
+
+
+def git(repo, *args):
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.test"]
+    hermetic = ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=no-hooks"]
+    command = ["git", "-C", str(repo), *identity, *hermetic, *args]
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def checkout(tmp_path, monkeypatch):
+    """A repository that stands for the one holding the package, run from another repository."""
+    repos = []
+    for name in ("code", "elsewhere"):
+        repo = tmp_path / name
+        repo.mkdir()
+        git(repo, "init", "-q")
+        (repo / "evaluate.py").write_text(name)
+        git(repo, "add", "evaluate.py")
+        git(repo, "commit", "-q", "-m", name)
+        repos.append(repo)
+    monkeypatch.setattr(evaluate, "__file__", str(repos[0] / "evaluate.py"))
+    monkeypatch.chdir(repos[1])
+    return repos[0]
+
+
+def test_the_commit_is_that_of_the_package_and_says_when_it_was_modified(checkout):
+    head = git(checkout, "rev-parse", "--short", "HEAD")
+    assert evaluate.git_commit() == head
+    (checkout / "evaluate.py").write_text("modified")
+    assert evaluate.git_commit() == f"{head}-dirty"
+
+
+@pytest.mark.parametrize("command", ["eval", "answer-eval"])
+def test_a_report_names_the_commit_of_the_start_of_the_run(
+    checkout, on_test_db, monkeypatch, command
+):
+    run, questions, tmp = on_test_db
+    head = git(checkout, "rev-parse", "--short", "HEAD")
+    name = "run_mode" if command == "eval" else "run_live"
+    module = evaluate if command == "eval" else answer_eval
+    real = getattr(module, name)
+
+    def commits_during_the_run(*args):
+        git(checkout, "commit", "-q", "--allow-empty", "-m", "during the run")
+        return real(*args)
+
+    monkeypatch.setattr(module, name, commits_during_the_run)
+    options = ["--modes", "lexical", "--bootstrap", 10] if command == "eval" else []
+    out = tmp / "reports"
+    assert run(command, "--questions", questions, "--out", out, *options) == 0
+    assert json.loads(next(out.glob("*.json")).read_text())["git_commit"] == head

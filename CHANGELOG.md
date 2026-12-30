@@ -68,6 +68,9 @@ The recorded answers were not generated again.
 - Text files are read and written as UTF-8 whatever the locale.
 - Reports write `null` instead of `NaN`, and the retrieval report records the PostgreSQL and
   pgvector versions.
+- The commit named in a report is that of the checkout holding the package, whatever the current
+  directory, with `-dirty` when a tracked file is modified, and `eval` and a live `answer-eval`
+  read it when they start.
 - `questions add` no longer breaks a file that has no final newline, nor reuses an id.
 - The package and the API report version 0.1.0, and the Docker image installs the `llm` extra.
 
