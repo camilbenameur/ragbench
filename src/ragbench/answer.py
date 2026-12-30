@@ -152,7 +152,9 @@ def parse_output(raw: str) -> Parsed:
     ans = d.get("answer")
     if ans is not None and not isinstance(ans, str):
         raise MalformedOutput("'answer' must be a string or null")
-    return Parsed(d["refusal"], ans, cites)
+    # only the two keys that are checked: anything else would be served as if it had been
+    checked = [{"article_id": c["article_id"], "quote": c["quote"]} for c in cites]
+    return Parsed(d["refusal"], ans, checked)
 
 
 def verify_citations(parsed: Parsed, passages: list[dict]) -> list[str]:

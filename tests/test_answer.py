@@ -127,6 +127,19 @@ def test_parse_tolerates_text_around_the_json():
     assert out.refusal is True
 
 
+def test_a_citation_keeps_only_the_keys_that_are_checked():
+    citation = {"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}
+    raw = json.dumps(
+        {
+            "refusal": False,
+            "answer": "35 heures.",
+            "citations": [{**citation, "article": "L. 9999-1", "url": "https://made.up"}],
+        }
+    )
+    status, parsed, _ = answer.decide(raw, P)
+    assert status == "answered" and parsed.citations == [citation]
+
+
 # --- prompt injection ---------------------------------------------------------------------
 
 INJECTION = (

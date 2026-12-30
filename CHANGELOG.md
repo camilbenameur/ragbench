@@ -65,6 +65,8 @@ The recorded answers were not generated again.
   ("R. 23-112-99", "L. 122-14-3"), so an invented one no longer passes.
 - The citation checker also sees an article id in the answer text that has a digit missing or
   extra.
+- A citation returned by `ask`, `answer` and `/ask` holds `article_id` and `quote` only: other keys
+  written by the model were passed on as part of a checked answer.
 - The spending cap counts a call at its worst case when it may have been billed and no usage is
   known, counts each retried server error, and uses the output limit that `--extra-body` sets.
 - Token counts of zero for the prompt, or below zero, count as no usage: a priced call is then
