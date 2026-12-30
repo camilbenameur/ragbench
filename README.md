@@ -109,7 +109,7 @@ The test set (`evals/questions.jsonl`) has 45 questions written from articles dr
 
 ## Development comparison
 
-The same ten modes were run on the development set (36 answerable questions) at the same commit. It is not a published result, so no score from it is quoted here; the report, stamped "NOT PUBLISHABLE", is [evals/results/2026-12-24-193000-dev.md](evals/results/2026-12-24-193000-dev.md). As on the test set, `hybrid-bm25` could not be told apart from `hybrid` on any metric, and the reranker improved `lexical` on recall@5 and MRR@10. Unlike on the test set, `vector` could not be told apart from `lexical`, and the reranker did not measurably improve `bm25`.
+The same ten modes were run on the development set (36 answerable questions) at the same commit. It is not a published result, so no score from it is quoted here; the report, stamped "NOT PUBLISHABLE", is [evals/results/2026-12-24-193000-dev.md](evals/results/2026-12-24-193000-dev.md). As on the test set, `hybrid-bm25` could not be told apart from `hybrid` on any metric, and the reranker improved `lexical` on recall@5 and MRR@10. Unlike on the test set, `vector` could not be told apart from `lexical`, and the reranker did not measurably improve `bm25`. Also unlike on the test set, most modes were not measurably ahead of `lexical` on recall@10, `hybrid-bm25` was ahead of `vector` on MRR@10, and `bm25` was not measurably behind `hybrid` or `hybrid-bm25`.
 
 ## Infrastructure
 
