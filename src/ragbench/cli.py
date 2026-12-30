@@ -146,6 +146,11 @@ def _retriever(args, modes: Iterable[str] = ("hybrid",)):
     specs = [retrieve_mod.mode_spec(m) for m in modes]
     emb = reranker = None
     if any("vector" in s.rankers for s in specs):
+        if args.candidates > retrieve_mod.MAX_VECTOR_CANDIDATES:
+            raise SystemExit(
+                f"--candidates {args.candidates}: a vector search takes at most "
+                f"{retrieve_mod.MAX_VECTOR_CANDIDATES}, the limit of pgvector's hnsw.ef_search"
+            )
         emb = (
             embed_mod.HashEmbedder()
             if args.fake_embedder

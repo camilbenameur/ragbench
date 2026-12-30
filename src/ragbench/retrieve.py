@@ -26,6 +26,7 @@ DEFAULT_BM25_B = 0.75
 DEFAULT_RRF_K = 60
 DEFAULT_CANDIDATES = 100  # passages taken from each ranker before fusion
 DEFAULT_RERANK_DEPTH = 30  # passages read by the cross-encoder
+MAX_VECTOR_CANDIDATES = 1000  # the vector query sets hnsw.ef_search to it: pgvector's limit
 
 _SELECT = "passage_id, article_id, source, display_num, text, path"
 # An article of the Code as users type it: "L.3121-27", "l3121-27", "R*1422-1".

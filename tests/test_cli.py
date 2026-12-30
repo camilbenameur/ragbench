@@ -665,3 +665,12 @@ def numbered(indexed_conn):
 )
 def test_a_citation_number_keeps_its_dots(numbered, ref, found):
     assert [r[2] for r in cli._resolve(numbered, ref)] == found
+
+
+def test_more_candidates_than_pgvector_takes_are_refused_for_vector_modes_only(on_test_db, capsys):
+    run, _, _ = on_test_db
+    with pytest.raises(SystemExit, match="--candidates 1001: a vector search takes at most 1000"):
+        run("search", "--mode", "hybrid", "--candidates", 1001, "préavis")
+    assert run("search", "--mode", "hybrid", "--candidates", 1000, "préavis") == 0
+    assert run("search", "--mode", "lexical", "--candidates", 2000, "préavis") == 0
+    assert "A3" in capsys.readouterr().out

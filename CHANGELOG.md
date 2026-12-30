@@ -77,6 +77,8 @@ The recorded answers were not generated again.
   candidates, RRF k, BM25 and rerank settings, what the index was built from), and the answers
   report shows them.
 - `questions add` no longer breaks a file that has no final newline, nor reuses an id.
+- `--candidates` above 1000 is refused at the start for the modes that search vectors, instead of
+  failing at the first query.
 - `questions show` and `questions add --expect` keep the dots of a number: 7.3 is no longer
   confused with 73, and a number that does not exist is not taken for another one.
 - The package and the API report version 0.1.0, and the Docker image installs the `llm` extra.
