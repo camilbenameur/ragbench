@@ -301,7 +301,7 @@ def cmd_eval(args) -> int:
     meta = {
         "embedding_model": r.embedder.name if r.embedder else "n/a",
         "embedding_revision": getattr(r.embedder, "revision", None),
-        "rrf_k": args.rrf_k,
+        "rrf_k": r.rrf_k,
         "candidates": r.candidates,
         "bm25_k1": r.bm25_k1,
         "bm25_b": r.bm25_b,

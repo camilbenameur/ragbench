@@ -321,6 +321,13 @@ def test_retrieve_command_honours_mode_and_passages(on_test_db, indexed_conn):
         assert [p["article_id"] for p in record["passages"]] == [h.article_id for h in hits]
 
 
+def test_retrieve_command_sends_only_the_questions_of_the_asked_split(on_test_db):
+    run, questions, tmp = on_test_db
+    out = tmp / "contexts.jsonl"
+    assert run("retrieve", "--questions", questions, "--split", "dev", "--out", out) == 0
+    assert [json.loads(line)["id"] for line in out.read_text().splitlines()] == ["d1"]
+
+
 def test_ask_command_applies_the_gate_it_is_given(on_test_db, capsys):
     run, _, _ = on_test_db
     question = "durée légale du travail effectif"
@@ -481,12 +488,12 @@ def test_only_the_models_that_the_modes_need_are_loaded(monkeypatch, modes, embe
 
     monkeypatch.setattr(db, "connect", lambda data: None)
     a = argparse.Namespace(
-        data=None, fake_embedder=True, threads=None, rrf_k=60, bm25_k1=1.5, bm25_b=0.5,
+        data=None, fake_embedder=True, threads=None, rrf_k=17, bm25_k1=1.5, bm25_b=0.5,
         candidates=50, rerank_depth=7,
     )  # fmt: skip
     r = cli._retriever(a, modes)
     assert (r.embedder is not None, r.reranker is not None) == (embedder, reranker)
-    assert (r.bm25_k1, r.bm25_b, r.candidates, r.rerank_depth) == (1.5, 0.5, 50, 7)
+    assert (r.rrf_k, r.bm25_k1, r.bm25_b, r.candidates, r.rerank_depth) == (17, 1.5, 0.5, 50, 7)
 
 
 def test_an_unknown_mode_is_refused_before_any_model_is_loaded():
