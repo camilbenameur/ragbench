@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import psycopg
 
-from .db import passages_notes
+from .db import index_provenance, passages_notes
 from .embed import Embedder
 from .rerank import Reranker
 
@@ -236,6 +236,20 @@ class Retriever:
         scores = self.reranker.score(query, [texts[h.passage_id] for h in head])
         order = sorted(range(len(head)), key=lambda i: (-scores[i], i))  # ties keep their order
         return [replace(head[i], score=float(scores[i])) for i in order]
+
+    def settings(self, mode: str) -> dict:
+        """What chooses the passages in `mode`, to be stored with the answers made from them."""
+        spec = mode_spec(mode)
+        used: dict = {"mode": mode, "candidates": self.candidates, "rrf_k": self.rrf_k}
+        if "bm25" in spec.rankers:
+            used |= {"bm25_k1": self.bm25_k1, "bm25_b": self.bm25_b}
+        if spec.rerank:
+            used |= {
+                "reranker": self.reranker.name,
+                "reranker_revision": getattr(self.reranker, "revision", None),
+                "rerank_depth": self.rerank_depth,
+            }
+        return used | {"index": index_provenance(self.conn)}
 
     def search(self, query: str, mode: str, limit: int = 10) -> list[Hit]:
         """The best `limit` passages in `mode` (at most `rerank_depth` in a rerank mode)."""

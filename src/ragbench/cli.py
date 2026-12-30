@@ -450,6 +450,7 @@ def cmd_retrieve(args) -> int:
         print("no question to retrieve for", file=sys.stderr)
         return 1
     r = _retriever(args, [args.mode, "vector"])  # the evidence score needs the vector side
+    retrieval = r.settings(args.mode)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w", encoding="utf-8") as f:
         for q in qs:
@@ -464,6 +465,7 @@ def cmd_retrieve(args) -> int:
                 "mode": args.mode,
                 "evidence_score": evidence,
                 "passages": [hit_to_passage(h) for h in hits],
+                "retrieval": retrieval,
             }
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     print(f"wrote {len(qs)} contexts to {args.out}")

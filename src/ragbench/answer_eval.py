@@ -57,10 +57,12 @@ def run_live(
     generation: dict | None = None,
     on_record: Callable[[dict], None] | None = None,
 ) -> list[dict]:
+    retrieval = retriever.settings(cfg.mode)
     out = []
     for q in questions:
         a = ask(q.question, retriever, llm, cfg, sink, route="answer-eval")
         rec = make_record(q, a, llm.name)
+        rec["retrieval"] = retrieval
         if generation:
             rec["generation"] = generation
         if on_record:
@@ -129,6 +131,9 @@ def build_report(records: list[dict], min_evidence: float, meta: dict) -> dict:
     generation = [
         g for g in {json.dumps(r.get("generation"), sort_keys=True) for r in records} if g != "null"
     ]
+    retrieval = sorted(
+        {json.dumps(r["retrieval"], sort_keys=True) for r in records if r.get("retrieval")}
+    )
     drafts = [r["id"] for r in records if r["author"] == "draft-dev" or r["split"] == "dev"]
     llms = sorted({r["llm"] for r in records})
     stub = llms == ["stub"]
@@ -143,6 +148,7 @@ def build_report(records: list[dict], min_evidence: float, meta: dict) -> dict:
         **meta,
         "llms": llms,
         "generation": [json.loads(g) for g in generation] or None,
+        **({"retrieval": [json.loads(s) for s in retrieval]} if retrieval else {}),
         "n_questions": len(records),
         "tokens_in": sum(r["tokens_in"] for r in records),
         "tokens_out": sum(r["tokens_out"] for r in records),
@@ -175,6 +181,10 @@ def render_markdown(r: dict) -> str:
             if r.get("generation")
             else ["- generation settings: not recorded"]
         ),
+        *[
+            f"- retrieval settings: {json.dumps(s, sort_keys=True)}"
+            for s in r.get("retrieval") or []
+        ],
         f"- questions: {r['n_questions']} ({r['n_answerable']} answerable, "
         f"{r['n_unanswerable']} unanswerable); estimated cost {r['cost_usd_est']} USD "
         f"({r['tokens_in']} tokens in, {r['tokens_out']} out)",

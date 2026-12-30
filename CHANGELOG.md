@@ -71,6 +71,9 @@ The recorded answers were not generated again.
 - The commit named in a report is that of the checkout holding the package, whatever the current
   directory, with `-dirty` when a tracked file is modified, and `eval` and a live `answer-eval`
   read it when they start.
+- `retrieve` and a live `answer-eval` store the retrieval settings with each record (mode,
+  candidates, RRF k, BM25 and rerank settings, what the index was built from), and the answers
+  report shows them.
 - `questions add` no longer breaks a file that has no final newline, nor reuses an id.
 - The package and the API report version 0.1.0, and the Docker image installs the `llm` extra.
 
