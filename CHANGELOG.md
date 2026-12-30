@@ -69,6 +69,8 @@ The recorded answers were not generated again.
   written by the model were passed on as part of a checked answer.
 - Before `ragbench index` has run, `/search`, `/ask` and `/healthz` answer 503 and say what to run,
   instead of a 500 or "database unavailable".
+- A `malformed_output` answer that the server cut at the token limit says so in its problems, and
+  names the option that raises the limit.
 - The spending cap counts a call at its worst case when it may have been billed and no usage is
   known, counts each retried server error, and uses the output limit that `--extra-body` sets.
 - Token counts of zero for the prompt, or below zero, count as no usage: a priced call is then

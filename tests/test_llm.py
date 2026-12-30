@@ -153,6 +153,22 @@ def test_empty_content_with_reasoning_is_an_empty_answer_not_a_crash():
     assert llm.complete("s", "u", 5).text == ""
 
 
+@pytest.mark.parametrize("finish_reason", ["length", "stop"])
+def test_an_answer_cut_at_the_token_limit_says_so(finish_reason):
+    import httpx
+
+    from ragbench.answer import AskConfig, answer_from_context
+    from ragbench.obslog import RequestLog
+
+    body = _reply("", reasoning_content="thinking...")
+    body["choices"][0]["finish_reason"] = finish_reason
+    llm = _llm(lambda r: httpx.Response(200, json=body))
+    passages = [{"article_id": "A", "source": "s", "text": "Le texte."}]
+    a = answer_from_context("Question ?", passages, 1.0, llm, AskConfig(), RequestLog(None, "ask"))
+    assert a.status == "malformed_output"
+    assert any("max_tokens" in p for p in a.problems) is (finish_reason == "length")
+
+
 def test_http_error_and_bad_shape_raise_runtime_error():
     import httpx
 

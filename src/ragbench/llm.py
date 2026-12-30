@@ -49,6 +49,7 @@ class LLMResult:
     usage: Usage
     model: str
     usage_reported: bool = True  # False: no token counts, or counts that cannot be true
+    finish_reason: str | None = None  # "length": the output was cut at the token limit
 
 
 def _not_billed(e: Exception) -> Exception:
@@ -326,6 +327,7 @@ class OpenAICompatLLM:
             data = r.json()
             # `reasoning_content` (gpt-oss, other reasoning models) is never the answer.
             text = data["choices"][0]["message"].get("content") or ""
+            finish_reason = data["choices"][0].get("finish_reason")
             usage = data.get("usage") or {}
             counts = (usage.get("prompt_tokens"), usage.get("completion_tokens"))
             used = Usage(*(int(n or 0) for n in counts))
@@ -335,4 +337,4 @@ class OpenAICompatLLM:
             raise LLMError(f"unexpected response shape from {self.public_url}: content is not text")
         # A prompt is never empty: a zero or negative count is a server that does not know.
         reported = None not in counts and used.input_tokens > 0 and used.output_tokens >= 0
-        return LLMResult(text, used, self.model, usage_reported=reported)
+        return LLMResult(text, used, self.model, reported, finish_reason)

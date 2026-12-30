@@ -290,6 +290,11 @@ def answer_from_context(
     with log.step("verify") as st:
         status, parsed, problems = decide(res.text, passages)
         st.update(status=status, n_problems=len(problems))
+    if status == "malformed_output" and res.finish_reason == "length":
+        problems.append(
+            "the output was cut at the token limit of the request, which "
+            "`--extra-body '{\"max_tokens\": ...}'` raises"
+        )
     answered = status == "answered"
     return Answer(
         status,
