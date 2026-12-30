@@ -121,6 +121,7 @@ def create_app(
     @app.post("/ask")
     def ask_route(body: AskRequest):
         try:
+            # the spending cap relies on this lock: it is checked before the call, charged after
             with lock:
                 reconnect_if_lost()
                 a = ask(body.question, retriever, llm, cfg, sink)
