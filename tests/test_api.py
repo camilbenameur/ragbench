@@ -319,7 +319,7 @@ def test_search_logs_the_fingerprint_and_the_text_only_on_request(indexed_conn, 
     c = TestClient(create_app(Retriever(indexed_conn, None), StubLLM(), sink=sink))
     assert c.get("/search", params={"q": "durée légale", "mode": "lexical"}).status_code == 200
     assert c.get("/search", params={"q": "durée légale", "mode": "vector"}).status_code == 503
-    ok, failed = [json.loads(line) for line in path.read_text().splitlines()]
+    ok, failed = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     for line in (ok, failed):
         assert line["question_len"] == 12 and len(line["question_sha256"]) == 12
         assert line.get("question") == ("durée légale" if log_text else None)

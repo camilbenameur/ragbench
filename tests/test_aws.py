@@ -287,7 +287,7 @@ def test_request_log_mirror_writes_and_reads_back(cfg, cloud, tmp_path):
     item = aws.get_request(cfg, rec["request_id"], ddb=cloud["dynamodb"])
     assert item["route"] == "ask" and item["status"] == "answered"
     assert item["steps"][0]["step"] == "retrieve" and item["tokens_in"] == 10
-    assert item["expires_at"] > 0
+    assert abs(float(item["expires_at"]) - (time.time() + 86400)) < 60  # ttl_days=1, from now
     assert (tmp_path / "l.jsonl").read_text().count("\n") == 1  # the file log still works
 
 

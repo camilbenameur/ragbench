@@ -16,7 +16,7 @@ from ragbench import questions as qm
 
 ROOT = Path(__file__).parent.parent
 EVALS = ROOT / "evals"
-README = (ROOT / "README.md").read_text()
+README = (ROOT / "README.md").read_text(encoding="utf-8")
 RECORDED = EVALS / "recorded" / "test-gpt-oss-20b.jsonl"
 ANSWERS_REPORT = EVALS / "results" / "2026-12-24-024821-answers-test-gpt-oss-20b.json"
 RETRIEVAL_REPORT = EVALS / "results" / "2026-12-24-184129-test.json"
@@ -301,6 +301,9 @@ def test_the_claims_of_the_readme_on_the_dev_run_hold_in_the_dev_report():
         "the reranker improved `lexical` on recall@5 and MRR@10",
         "Unlike on the test set, `vector` could not be told apart from `lexical`",
         "the reranker did not measurably improve `bm25`",
+        "most modes were not measurably ahead of `lexical` on recall@10",
+        "`hybrid-bm25` was ahead of `vector` on MRR@10",
+        "`bm25` was not measurably behind `hybrid` or `hybrid-bm25`",
     ):
         assert text in section, text
     pairs = json.loads(DEV_REPORT.read_text())["paired_differences"]
@@ -308,6 +311,13 @@ def test_the_claims_of_the_readme_on_the_dev_run_hold_in_the_dev_report():
     assert all(_gap(pairs, "lexical-rerank", "lexical", k)[0] > 0 for k in ("recall@5", "mrr@10"))
     for a, b in (("vector", "lexical"), ("bm25-rerank", "bm25")):
         assert not any(_apart(pairs, a, b, k) for k in ev.METRIC_NAMES), (a, b)
+    others = [m for m in REPORT_MODES if m != "lexical"]
+    # a bound that is exactly 0 is stored as -3e-18: it does not put a mode ahead
+    ahead = [m for m in others if _gap(pairs, m, "lexical", "recall@10")[0] > 1e-12]
+    assert len(ahead) < len(others) / 2
+    assert _gap(pairs, "hybrid-bm25", "vector", "mrr@10")[0] > 0
+    for better in ("hybrid", "hybrid-bm25"):
+        assert all(_gap(pairs, better, "bm25", k)[0] <= 0 for k in ev.METRIC_NAMES), better
 
 
 def test_the_fast_bootstrap_of_these_tests_gives_the_intervals_of_the_harness():
@@ -319,7 +329,7 @@ def test_the_fast_bootstrap_of_these_tests_gives_the_intervals_of_the_harness():
 
 @pytest.mark.skipif(not PASSAGES.exists(), reason="needs `ragbench parse` (the corpus)")
 def test_every_expected_article_exists_in_the_corpus():
-    passages = [json.loads(line)["article_id"] for line in PASSAGES.open()]
+    passages = [json.loads(line)["article_id"] for line in PASSAGES.open(encoding="utf-8")]
     assert f"on the {len(passages):,} passages the parser builds" in README
     known = set(passages)
     for name in ("questions.jsonl", "dev.jsonl"):

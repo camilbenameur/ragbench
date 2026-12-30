@@ -12,7 +12,7 @@ FIX = Path(__file__).parent / "fixtures"
 
 
 def load(name):
-    return json.loads((FIX / name).read_text())
+    return json.loads((FIX / name).read_text(encoding="utf-8"))
 
 
 def test_display_number():
@@ -246,7 +246,7 @@ def _htmls(node: dict):
 def test_no_word_of_a_corpus_table_is_missing_from_its_rendering():
     lost = {}
     for path in CORPUS.glob("*.json"):
-        for article_id, html in _htmls(json.loads(path.read_text())):
+        for article_id, html in _htmls(json.loads(path.read_text(encoding="utf-8"))):
             if "<table" not in html.lower():
                 continue
             missing = _table_words(html) - set(re.findall(r"\w+", html_to_text(html)))

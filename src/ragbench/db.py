@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -111,7 +112,18 @@ def embedded_url(data_dir: Path) -> str:
                 "set DATABASE_URL to a Postgres with the `vector` extension"
             ) from e
 
-        _server = pgserver.get_server(Path(data_dir) / "pgdata", cleanup_mode="stop")
+        try:
+            _server = pgserver.get_server(Path(data_dir) / "pgdata", cleanup_mode="stop")
+        except subprocess.CalledProcessError as e:
+            # pgserver does not quote the socket directory: a short path with a space fails
+            path = Path(data_dir).resolve()
+            if not any(c.isspace() for c in str(path)):
+                raise
+            raise RuntimeError(
+                f"the embedded Postgres did not start in {str(path)!r}, probably because of the "
+                "space in that path: move the clone, give `--data` a path without one, or set "
+                "DATABASE_URL"
+            ) from e
     return _server.get_uri()
 
 

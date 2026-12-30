@@ -10,13 +10,14 @@ Every mode returns passages ranked best first. `to_articles` collapses passages 
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 import numpy as np
 import psycopg
 
-from .db import passages_notes
+from .db import index_provenance, passages_notes
 from .embed import Embedder
 from .rerank import Reranker
 
@@ -25,8 +26,11 @@ DEFAULT_BM25_B = 0.75
 DEFAULT_RRF_K = 60
 DEFAULT_CANDIDATES = 100  # passages taken from each ranker before fusion
 DEFAULT_RERANK_DEPTH = 30  # passages read by the cross-encoder
+MAX_VECTOR_CANDIDATES = 1000  # the vector query sets hnsw.ef_search to it: pgvector's limit
 
 _SELECT = "passage_id, article_id, source, display_num, text, path"
+# An article of the Code as users type it: "L.3121-27", "l3121-27", "R*1422-1".
+_ARTICLE_REF = re.compile(r"\b([LRD])\.?\s*(\*?\d{1,4}(?:-\d+)+)", re.IGNORECASE)
 
 
 class NoEmbedder(RuntimeError):
@@ -85,6 +89,17 @@ def _hit(row, score: float) -> Hit:
     return Hit(*row, score=float(score))
 
 
+def _with_spaced_refs(query: str) -> str:
+    """The query for the word rankers, with "L. 3121-27" added for each article typed otherwise.
+
+    PostgreSQL reads "L.3121-27" as one word, which the article numbered "L. 3121-27" does not
+    hold. What was typed stays: some texts write it that way. A query already spelled like the
+    index comes back unchanged.
+    """
+    refs = [(m[0], f"{m[1].upper()}. {m[2]}") for m in _ARTICLE_REF.finditer(query)]
+    return " ".join([query, *(spaced for typed, spaced in refs if typed != spaced)])
+
+
 def lexical(conn: psycopg.Connection, query: str, limit: int = DEFAULT_CANDIDATES) -> list[Hit]:
     """Full-text search, 'french' configuration, any query word may match (OR), ts_rank order.
 
@@ -95,7 +110,7 @@ def lexical(conn: psycopg.Connection, query: str, limit: int = DEFAULT_CANDIDATE
     row = conn.execute(
         "SELECT string_agg(quote_literal(lexeme), ' | ') FROM unnest(to_tsvector('french', %s)) "
         "WHERE ts_lexize('french_stem', lexeme) IS DISTINCT FROM '{}'",
-        (query,),
+        (_with_spaced_refs(query),),
     ).fetchone()
     if not row or not row[0]:
         return []
@@ -135,7 +150,7 @@ def bm25(
         " GROUP BY x.passage_id ORDER BY score DESC, x.passage_id LIMIT %(limit)s) AS top "
         "USING (passage_id) ORDER BY score DESC, passage_id"
     )
-    params = {"q": query, "k1": k1, "b": b, "limit": limit}
+    params = {"q": _with_spaced_refs(query), "k1": k1, "b": b, "limit": limit}
     return [_hit(r[:-1], r[-1]) for r in conn.execute(sql, params).fetchall()]
 
 
@@ -236,6 +251,20 @@ class Retriever:
         scores = self.reranker.score(query, [texts[h.passage_id] for h in head])
         order = sorted(range(len(head)), key=lambda i: (-scores[i], i))  # ties keep their order
         return [replace(head[i], score=float(scores[i])) for i in order]
+
+    def settings(self, mode: str) -> dict:
+        """What chooses the passages in `mode`, to be stored with the answers made from them."""
+        spec = mode_spec(mode)
+        used: dict = {"mode": mode, "candidates": self.candidates, "rrf_k": self.rrf_k}
+        if "bm25" in spec.rankers:
+            used |= {"bm25_k1": self.bm25_k1, "bm25_b": self.bm25_b}
+        if spec.rerank:
+            used |= {
+                "reranker": self.reranker.name,
+                "reranker_revision": getattr(self.reranker, "revision", None),
+                "rerank_depth": self.rerank_depth,
+            }
+        return used | {"index": index_provenance(self.conn)}
 
     def search(self, query: str, mode: str, limit: int = 10) -> list[Hit]:
         """The best `limit` passages in `mode` (at most `rerank_depth` in a rerank mode)."""

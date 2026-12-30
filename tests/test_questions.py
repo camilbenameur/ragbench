@@ -74,7 +74,7 @@ def test_append_and_next_id(tmp_path):
 def test_append_to_a_file_with_no_final_newline(tmp_path):
     p = tmp_path / "q.jsonl"
     first = Question("q001", "Une première question ?", ["A"], True, "human", "test")
-    p.write_text(json.dumps(first.to_json(), ensure_ascii=False))
+    p.write_text(json.dumps(first.to_json(), ensure_ascii=False), encoding="utf-8")
     qm.append(p, Question("q002", "Une seconde question ?", ["B"], True, "human", "test"))
     assert [q.id for q in qm.load(p)] == ["q001", "q002"]
 

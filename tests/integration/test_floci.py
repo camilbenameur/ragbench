@@ -1,7 +1,7 @@
 """Runs against a local emulator after `terraform apply` (see README, "Infrastructure").
 
     scripts/floci.sh up && scripts/infra-test.sh
-    AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration
+    AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration tests/integration
 
 Skipped when the emulator does not answer, except when `CI` is set: they fail then. These tests show
 that the code and the Terraform agree and that the operations work on Floci; they say nothing about

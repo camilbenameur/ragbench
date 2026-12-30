@@ -44,3 +44,9 @@ def test_paired_bootstrap_uses_same_questions():
     assert lo == pytest.approx(0.2) and hi == pytest.approx(0.2)
     with pytest.raises(ValueError):
         metrics.paired_bootstrap_ci([1.0], [1.0, 2.0])
+
+
+def test_a_bound_that_is_exactly_zero_is_zero():
+    # the differences are -2/3 and +2/3, which floats do not hold as opposites: the mean of a
+    # resample that draws both is -6e-17, and at this alpha both bounds are such a resample
+    assert metrics.paired_bootstrap_ci([1 / 3, 2 / 3], [1.0, 0.0], alpha=0.6) == (0.0, 0.0)

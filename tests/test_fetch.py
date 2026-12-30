@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import pytest
 
+from ragbench import cli
 from ragbench import fetch as F
 
 
@@ -135,3 +136,44 @@ def test_verify_corpus_reports_a_modified_file(tmp_path):
     (tmp_path / "a.json").write_text("{} ")
     (problem,) = F.verify_corpus(tmp_path, lock)
     assert problem.startswith("a:") and "does not match corpus.lock.json" in problem
+
+
+def archive():
+    payload = json.dumps({"data": {"id": F.PINS[0].text_id}}).encode()
+    tgz = make_tgz(F.PINS[0].member, payload)
+    return tgz, pin_for(tgz), payload
+
+
+def test_a_tampered_file_in_the_cache_is_downloaded_again(tmp_path, monkeypatch):
+    tgz, pin, payload = archive()
+    asked = []
+    monkeypatch.setattr(F, "_http_get", lambda url: asked.append(url) or tgz)
+    F.fetch_one(pin, tmp_path, registry_check=False)
+    (cached,) = (tmp_path / "cache").iterdir()
+    cached.write_bytes(make_tgz(pin.member, payload + b" "))
+    F.fetch_one(pin, tmp_path, registry_check=False)
+    assert asked == [pin.tarball_url] * 2 and cached.read_bytes() == tgz
+    assert (tmp_path / "raw" / f"{pin.text_id}.json").read_bytes() == payload
+
+
+def test_a_fetch_checks_the_registry_unless_told_not_to(tmp_path, monkeypatch):
+    tgz, pin, _ = archive()
+    published = json.dumps({"dist": {"integrity": "sha512-other"}}).encode()
+    answers = {pin.metadata_url: published, pin.tarball_url: tgz}
+    monkeypatch.setattr(F, "_http_get", answers.__getitem__)
+    with pytest.raises(F.IntegrityError, match="differs from the pin"):
+        F.fetch_one(pin, tmp_path)
+
+
+def test_parse_refuses_a_raw_file_that_does_not_match_the_lock(tmp_path, capsys):
+    (tmp_path / "raw").mkdir()
+    (tmp_path / "processed").mkdir()
+    (tmp_path / "raw" / "a.json").write_text("{}", encoding="utf-8")
+    out = tmp_path / "processed" / "passages.jsonl"
+    out.write_text("from the last parse\n", encoding="utf-8")
+    entry = {"key": "code-du-travail", "json_file": "raw/a.json", "json_sha256": "0" * 64}
+    lock = tmp_path / "lock.json"
+    lock.write_text(json.dumps({"sources": [entry]}), encoding="utf-8")
+    assert cli.main(["--data", str(tmp_path), "--lock", str(lock), "parse"]) == 2
+    assert "does not match corpus.lock.json" in capsys.readouterr().err
+    assert out.read_text(encoding="utf-8") == "from the last parse\n"

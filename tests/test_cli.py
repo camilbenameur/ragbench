@@ -663,3 +663,95 @@ def test_index_bm25_only_without_passages_says_to_index_first(
     finally:
         indexed_conn.execute("RESET search_path")
         indexed_conn.execute("DROP SCHEMA no_index")
+
+
+@pytest.mark.parametrize(
+    "mode, own",
+    [("hybrid", {}), ("bm25-rerank", {"bm25_k1": 1.5, "bm25_b": 0.5, "rerank_depth": 2,
+                                      "reranker": "overlap-test-reranker",
+                                      "reranker_revision": None})],
+)  # fmt: skip
+def test_answers_keep_the_retrieval_settings_that_chose_their_passages(
+    on_test_db, indexed_conn, capsys, mode, own
+):
+    from ragbench import db
+
+    run, questions, tmp = on_test_db
+    contexts = tmp / "contexts.jsonl"
+    options = ["--mode", mode, "--candidates", 4, "--rrf-k", 7, "--out", contexts]
+    if own:
+        options += ["--bm25-k1", 1.5, "--bm25-b", 0.5, "--rerank-depth", 2]
+    assert run("retrieve", "--questions", questions, *options) == 0
+    used = {"mode": mode, "candidates": 4, "rrf_k": 7, **own}
+    used["index"] = db.index_provenance(indexed_conn)
+    records = answered(tmp, [json.loads(line) for line in contexts.read_text().splitlines()])
+    assert [json.loads(line)["retrieval"] for line in records.read_text().splitlines()] == [
+        used
+    ] * 2
+    capsys.readouterr()
+    rc, report = replay(tmp, records)
+    assert rc == 0 and report["retrieval"] == [used]
+    assert f"- retrieval settings: {json.dumps(used, sort_keys=True)}" in capsys.readouterr().out
+
+
+def test_a_live_answer_eval_records_its_retrieval_settings(on_test_db):
+    run, questions, tmp = on_test_db
+    record, out = tmp / "run.jsonl", tmp / "reports"
+    options = ["--candidates", 3, "--rrf-k", 1, "--record", record, "--out", out]
+    assert run("answer-eval", "--questions", questions, *options) == 0
+    kept = [json.loads(line)["retrieval"] for line in record.read_text().splitlines()]
+    assert [(k["mode"], k["candidates"], k["rrf_k"]) for k in kept] == [("hybrid", 3, 1)] * 2
+    assert json.loads(next(out.glob("*.json")).read_text())["retrieval"] == kept[:1]
+
+
+def test_records_without_retrieval_settings_replay_without_the_line(tmp_path, capsys):
+    records = answered(tmp_path, [context()])
+    capsys.readouterr()
+    rc, report = replay(tmp_path, records)
+    assert rc == 0 and "retrieval" not in report
+    assert "retrieval settings" not in capsys.readouterr().out
+
+
+@pytest.fixture
+def numbered(indexed_conn):
+    """A temporary table that hides `passages`, holding one article per number."""
+    numbers = ["7.3", "73", "5.7", "57", "12.3", "2.", "L. 3121-27", "R*1422-1"]
+    indexed_conn.execute(
+        "CREATE TEMP TABLE passages (article_id text, source text, display_num text)"
+    )
+    try:
+        for n in numbers:
+            indexed_conn.execute("INSERT INTO passages VALUES (%s, 'x', %s)", (f"id {n}", n))
+        yield indexed_conn
+    finally:
+        indexed_conn.execute("DROP TABLE pg_temp.passages")
+
+
+@pytest.mark.parametrize(
+    "ref, found",
+    [
+        ("7.3", ["7.3"]),
+        ("73", ["73"]),
+        ("57", ["57"]),
+        ("1.23", []),  # does not exist; without its dot it reads as 12.3
+        ("2", ["2."]),
+        ("L. 3121-27", ["L. 3121-27"]),
+        ("L.3121-27", ["L. 3121-27"]),
+        ("l3121-27", ["L. 3121-27"]),
+        ("L. 3121-27.", ["L. 3121-27"]),
+        ("r*1422-1", ["R*1422-1"]),
+        ("R.*1422-1", ["R*1422-1"]),
+        ("id 73", ["73"]),
+    ],
+)
+def test_a_citation_number_keeps_its_dots(numbered, ref, found):
+    assert [r[2] for r in cli._resolve(numbered, ref)] == found
+
+
+def test_more_candidates_than_pgvector_takes_are_refused_for_vector_modes_only(on_test_db, capsys):
+    run, _, _ = on_test_db
+    with pytest.raises(SystemExit, match="--candidates 1001: a vector search takes at most 1000"):
+        run("search", "--mode", "hybrid", "--candidates", 1001, "préavis")
+    assert run("search", "--mode", "hybrid", "--candidates", 1000, "préavis") == 0
+    assert run("search", "--mode", "lexical", "--candidates", 2000, "préavis") == 0
+    assert "A3" in capsys.readouterr().out

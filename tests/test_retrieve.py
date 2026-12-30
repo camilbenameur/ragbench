@@ -322,3 +322,34 @@ def test_a_failed_bm25_build_keeps_the_previous_tables(monkeypatch, indexed_conn
     with pytest.raises(psycopg.errors.DivisionByZero):
         db.build_bm25(indexed_conn)
     assert retrieve.bm25(indexed_conn, "préavis de licenciement") == before != []
+
+
+@pytest.mark.parametrize("ranker", [retrieve.lexical, retrieve.bm25])
+@pytest.mark.parametrize("typed", ["L.3121-27", "L3121-27", "l 3121-27", "l.3121-27"])
+def test_an_article_number_is_found_however_it_is_typed(indexed_conn, ranker, typed):
+    wanted = [h.article_id for h in ranker(indexed_conn, "L. 3121-27")]
+    assert wanted == ["A1"]
+    assert [h.article_id for h in ranker(indexed_conn, typed)] == wanted
+
+
+@pytest.mark.parametrize("ranker", [retrieve.lexical, retrieve.bm25])
+def test_the_typed_number_and_the_spaced_one_are_both_searched(fresh_db, passages, ranker):
+    def passage(aid, num, text):
+        fields = {"passage_id": f"{aid}#0", "article_id": aid, "display_num": num}
+        return {**passages[0], **fields, "text": text, "embed_text": text}
+
+    # B1 writes the number without a space; A0 shares only the "-27" and sorts first on a tie
+    passages.append(passage("B1", "Article 9", "Voir l'article L.3121-27."))
+    passages.append(passage("A0", "L. 1111-27", "L. 1111-27 Texte sans rapport."))
+    conn = db.connect(None, url=fresh_db)
+    vectors = HashEmbedder().embed_passages([p["embed_text"] for p in passages])
+    db.build_index(conn, passages, vectors)
+    assert {"A1", "B1"} <= {h.article_id for h in ranker(conn, "L.3121-27")}
+    assert ranker(conn, "L3121-27")[0].article_id == "A1"
+    conn.close()
+
+
+def test_a_query_already_spelled_like_the_index_is_left_alone():
+    query = "Que dit l'article L. 3121-27-1, ou R. *1422-1, d'ici 2027 ?"
+    assert retrieve._with_spaced_refs(query) == query
+    assert retrieve._with_spaced_refs("D.3121-18-1") == "D.3121-18-1 D. 3121-18-1"

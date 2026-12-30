@@ -212,3 +212,24 @@ def test_the_embedded_server_stops_with_the_process_that_started_it(tmp_path):
     finally:
         if (pgdata / "postmaster.pid").exists():
             pgserver.get_server(pgdata).cleanup()
+
+
+@pytest.mark.parametrize(
+    "folder, error, message",
+    [
+        ("my data", RuntimeError, "space in that path: move the clone, give `--data`"),
+        ("data", subprocess.CalledProcessError, "pg_ctl"),
+    ],
+)
+def test_a_start_that_fails_in_a_path_with_a_space_says_why(
+    tmp_path, monkeypatch, folder, error, message
+):
+    pgserver = pytest.importorskip("pgserver")
+
+    def fails(*_a, **_k):
+        raise subprocess.CalledProcessError(1, "pg_ctl")
+
+    monkeypatch.setattr(db, "_server", None)
+    monkeypatch.setattr(pgserver, "get_server", fails)
+    with pytest.raises(error, match=message):
+        db.embedded_url(tmp_path / folder)

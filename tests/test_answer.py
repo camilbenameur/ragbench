@@ -403,7 +403,7 @@ def test_retrieve_then_answer_from_contexts_matches_a_live_ask(indexed_conn, tmp
     out = tmp_path / "answers.jsonl"
     rc = cli.main(["answer", "--contexts", str(ctx), "--out", str(out), "--min-evidence", "-1"])
     assert rc == 0
-    rec = json.loads(out.read_text())
+    rec = json.loads(out.read_text(encoding="utf-8"))
     live = ask("Quelle est la durée légale du travail ?", r, StubLLM(), AskConfig(min_evidence=-1))
     assert rec["status"] == live.status == "answered"
     assert rec["citations"] == live.citations
