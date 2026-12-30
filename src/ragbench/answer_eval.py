@@ -9,6 +9,7 @@ live run and a replay. A replay of records written by `StubLLM` tests this code,
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -208,17 +209,34 @@ def render_markdown(r: dict) -> str:
     return "\n".join(L)
 
 
+def _file_to_replace(path: Path) -> Path | None:
+    """The file that a finished run replaces: `path`, or what the link `path` points to.
+
+    None when `path` must be written to directly: a device, a pipe, or a stream of the process
+    such as `/dev/stdout`, whose file the shell holds open.
+    """
+    for _ in range(40):  # a loop of links ends in None, and `open` reports it
+        parent = Path(os.path.realpath(path.parent))
+        if parent.is_relative_to("/proc") or parent == Path("/dev/fd"):
+            return None
+        if not path.is_symlink():
+            return path if path.is_file() or not path.exists() else None
+        path = parent / os.readlink(path)
+    return None
+
+
 @contextmanager
 def recording(path: Path) -> Iterator[Callable[[dict], None]]:
     """Yield a function that appends one record to `<path>.partial` at once.
 
     The file takes the name `path` only if the block ends without an error, so the answers of an
-    interrupted run are kept but are not mistaken for a full run. A link, a device or a pipe
-    (`/dev/stdout`) is written to directly: there is no file to replace.
+    interrupted run are kept but are not mistaken for a full run. For a link to a file, this
+    applies to the file it points to, and the link stays. A device, a pipe or `/dev/stdout` is
+    written to directly: there is no file to replace.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    direct = path.is_symlink() or (path.exists() and not path.is_file())
-    partial = path if direct else path.with_name(path.name + ".partial")
+    target = _file_to_replace(path)
+    partial = path if target is None else target.with_name(target.name + ".partial")
     with partial.open("w", encoding="utf-8") as f:
 
         def add(rec: dict) -> None:
@@ -226,8 +244,8 @@ def recording(path: Path) -> Iterator[Callable[[dict], None]]:
             f.flush()
 
         yield add
-    if not direct:
-        partial.replace(path)
+    if target is not None:
+        partial.replace(target)
 
 
 def write_records(records: list[dict], path: Path) -> None:

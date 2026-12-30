@@ -114,3 +114,32 @@ def test_an_output_that_is_not_a_file_is_written_to_directly(tmp_path):
         pytest.skip("links cannot be made here")
     ae.write_records([{"id": "q0"}], link)
     assert link.is_symlink() and ae.read_records(target) == [{"id": "q0"}]
+
+
+def test_a_failed_run_leaves_the_file_behind_a_link_as_it_was(tmp_path):
+    (tmp_path / "runs").mkdir()
+    target, link = tmp_path / "runs" / "real.jsonl", tmp_path / "latest.jsonl"
+    ae.write_records([{"id": "old"}], target)
+    try:
+        link.symlink_to(Path("runs") / "real.jsonl")  # relative to the folder of the link
+    except OSError:  # Windows without the right to create links
+        pytest.skip("links cannot be made here")
+    with pytest.raises(RuntimeError), ae.recording(link) as add:
+        add({"id": "new"})
+        raise RuntimeError
+    assert ae.read_records(target) == [{"id": "old"}]
+    assert ae.read_records(target.with_name("real.jsonl.partial")) == [{"id": "new"}]
+    ae.write_records([{"id": "newer"}], link)
+    assert link.is_symlink() and ae.read_records(target) == [{"id": "newer"}]
+    assert list(target.parent.iterdir()) == [target]
+
+
+@pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="needs /proc")
+def test_a_link_to_an_open_stream_is_written_to_directly(tmp_path):
+    out, stream = tmp_path / "shell.jsonl", tmp_path / "stdout"
+    with out.open("w") as held:
+        stream.symlink_to(f"/proc/self/fd/{held.fileno()}")  # as /dev/stdout is, after `> file`
+        ae.write_records([{"id": "q0"}], stream)
+        assert os.fstat(held.fileno()).st_ino == out.stat().st_ino  # not replaced under the shell
+    assert ae.read_records(out) == [{"id": "q0"}]
+    assert sorted(tmp_path.iterdir()) == [out, stream]

@@ -41,7 +41,8 @@ The recorded answers were not generated again.
 - `eval` refuses an index built from other passages or another model. `embed --merge` refuses
   shards of other inputs. `embed` with a single shard merges it at once.
 - `answer-eval --record`, `retrieve --out` and `answer --out` write to `<file>.partial` and rename
-  it once the run has finished, so a run that fails leaves the previous file as it was.
+  it once the run has finished, so a run that fails leaves the previous file as it was. For a link
+  to a file, both names are those of that file, and the link stays.
 - A replay uses the evidence gate stored in the records.
 - Without `--provider openai-compat`, the offline stub says on stderr that no model is called, and
   the options of a model server (`--base-url`, `--model`, prices, a cap...) are refused instead of
