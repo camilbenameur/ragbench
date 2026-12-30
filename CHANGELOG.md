@@ -61,8 +61,8 @@ The recorded answers were not generated again.
   lower case, with extra spaces, in a list or with a star ("R*1422-1"). Re-scoring the recorded
   gpt-oss-20b answers gives 29 of 45 answered (25 citing an expected article, 8 withheld) instead
   of 28 (24, 9).
-- The citation checker also sees Labour Code numbers whose first part has fewer than four digits
-  ("R. 23-112-99", "L. 122-14-3"), so an invented one no longer passes.
+- The citation checker also sees Labour Code numbers whose first part has fewer than four digits,
+  when their letter is written ("R. 23-112-99", "L. 122-14-3"), so an invented one no longer passes.
 - The citation checker also sees an article id in the answer text that has a digit missing or
   extra.
 - A citation returned by `ask`, `answer` and `/ask` holds `article_id` and `quote` only: other keys
