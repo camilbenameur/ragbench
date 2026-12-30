@@ -12,6 +12,7 @@ from collections import Counter
 from collections.abc import Iterable
 from contextlib import nullcontext
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import embed as embed_mod
 from . import fetch as fetch_mod
@@ -334,6 +335,15 @@ def _uncountable_limits(extra: dict) -> list[str]:
     return bad
 
 
+def _is_http_url(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        _ = parts.port  # raises for a port that is not a number
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(parts.hostname)
+
+
 def _make_llm(args):
     """`--provider stub` (default, offline) or `--provider openai-compat` (any OpenAI-compatible
     chat-completions endpoint). Prices default to 0 (local models); a priced run needs a cap."""
@@ -364,6 +374,9 @@ def _make_llm(args):
     missing = [n for n, v in [("--base-url", args.base_url), ("--model", args.model)] if not v]
     if missing:
         raise SystemExit(f"--provider openai-compat needs {' and '.join(missing)}")
+    if not _is_http_url(args.base_url):
+        # the value is not repeated: without its scheme, `public_url` cannot find a password in it
+        raise SystemExit("--base-url must be an http:// or https:// URL with a host name")
     pricing = Pricing(args.price_in, args.price_out)
     priced = bool(pricing.input_per_mtok or pricing.output_per_mtok)
     if priced and (args.max_usd is None or not args.accept_paid_calls):

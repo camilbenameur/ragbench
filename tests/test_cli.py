@@ -143,6 +143,22 @@ def test_a_key_that_cannot_be_sent_stops_the_command_without_printing_it(monkeyp
     assert "S3cr" not in str(e.value)
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "localhost:8080/v1",
+        "bench:S3cretPass@proxy.example/v1",
+        "http:/bench:S3cretPass@proxy.example/v1",
+        "http://bench:S3cretPass#1@proxy.example/v1",
+        "http://:8080/v1",
+    ],
+)
+def test_a_base_url_that_cannot_be_called_is_refused_without_repeating_it(url, provider):
+    with pytest.raises(SystemExit, match="--base-url must be an http") as e:
+        cli._make_llm(args(base_url=url))
+    assert "S3cret" not in str(e.value)
+
+
 def test_extra_body_must_be_a_json_object(provider):
     for bad in ("{not json", "[1, 2]"):
         with pytest.raises(SystemExit, match="--extra-body"):
