@@ -57,7 +57,8 @@ Every claim must be supported by a citation whose quote is copied verbatim from 
 If the passages do not contain the answer, reply {"refusal": true, "answer": null, "citations": []}.
 Never cite an id that is not in the provided passages."""
 
-_ID_RE = re.compile(r"\b(?:LEGIARTI|KALIARTI)\d{12}\b", re.IGNORECASE)
+# Any run of digits: an id miscopied with a digit more or less points to no article either.
+_ID_RE = re.compile(r"\b(?:LEGIARTI|KALIARTI)\d+", re.IGNORECASE)
 # Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "D. 1234-5-6", "R*1422-1"). A dash
 # followed by "3121-" starts another number ("L. 3121-27–3121-30" is a range), not a new part of this
 # one.

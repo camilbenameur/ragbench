@@ -63,6 +63,8 @@ The recorded answers were not generated again.
   of 28 (24, 9).
 - The citation checker also sees Labour Code numbers whose first part has fewer than four digits
   ("R. 23-112-99", "L. 122-14-3"), so an invented one no longer passes.
+- The citation checker also sees an article id in the answer text that has a digit missing or
+  extra.
 - The spending cap counts a call at its worst case when it may have been billed and no usage is
   known, counts each retried server error, and uses the output limit that `--extra-body` sets.
 - A rebuild of the index, BM25 tables included, replaces the previous one only once it is

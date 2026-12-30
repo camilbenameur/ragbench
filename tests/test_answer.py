@@ -79,6 +79,18 @@ def test_id_written_in_the_answer_text_must_be_retrieved():
     assert len(probs) == 1 and "LEGIARTI123456789012" in probs[0]
 
 
+@pytest.mark.parametrize("written", ["LEGIARTI00000000001", "LEGIARTI0000000000001"])
+def test_an_id_with_a_digit_missing_or_extra_is_not_a_retrieved_id(written):
+    parsed = Parsed(
+        False,
+        f"Voir [{written}].",
+        [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}],
+    )
+    assert verify_citations(parsed, P) == [
+        f"answer text mentions {written}, which was not retrieved"
+    ]
+
+
 @pytest.mark.parametrize(
     "written",
     ["L. 9999\u201199", "l. 9999-99", "L. 3121-27 et 9999-99", "L. 3121-27, 9999\u201099"],
