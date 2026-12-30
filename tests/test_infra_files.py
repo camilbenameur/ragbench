@@ -66,9 +66,12 @@ def test_iam_policy_has_no_wildcard_action_or_resource():
     main = (TF / "main.tf").read_text()
     block = main[main.index('data "aws_iam_policy_document" "app"') :]
     block = block[: block.index('resource "aws_iam_role" "app"')]
+    actions = re.findall(r"\bactions\s*=\s*\[(.*?)\]", block, re.DOTALL)
+    assert actions and len(actions) == len(re.findall(r"\bactions\b", block))  # every list is read
+    assert not [a for a in actions if "*" in a]  # nor a partial one, such as "s3:Put*"
     assert '"*"' not in block and ':*"]' not in block.replace(
         "${aws_cloudwatch_log_group.app.arn}:*", ""
-    )
+    )  # the resources
 
 
 # boto3 call -> IAM action. Only the calls of the runtime paths (serve/ask/worker/eval upload).
