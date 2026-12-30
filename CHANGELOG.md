@@ -69,6 +69,8 @@ The recorded answers were not generated again.
   a search. The DynamoDB log mirror gives up after one short attempt.
 - A task that runs longer than the queue's visibility timeout is no longer delivered twice.
 - Text files are read and written as UTF-8 whatever the locale.
+- A bootstrap bound that is exactly 0 is written as 0, not as `-0.000`, so a tie no longer reads as
+  a difference.
 - Reports write `null` instead of `NaN`, and the retrieval report records the PostgreSQL and
   pgvector versions.
 - The commit named in a report is that of the checkout holding the package, whatever the current

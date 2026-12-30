@@ -72,7 +72,8 @@ def paired_bootstrap_ci(
     means = sorted(statistics.fmean(d[rng.randrange(n)] for _ in range(n)) for _ in range(n_boot))
     lo = means[int(n_boot * alpha / 2)]
     hi = means[min(n_boot - 1, int(n_boot * (1 - alpha / 2)))]
-    return (lo, hi)
+    # thirds do not cancel exactly: a bound of 0 would come out as -3e-18 and "exclude" 0
+    return (0.0 if abs(lo) < 1e-12 else lo, 0.0 if abs(hi) < 1e-12 else hi)
 
 
 def wilson_interval(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
