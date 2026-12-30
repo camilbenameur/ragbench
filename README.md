@@ -126,7 +126,9 @@ AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration
 
 - The evidence gate's threshold (`--min-evidence`, 0.87) was read off the first 10 dev questions and is not calibrated. One of them (`dev010`) asks the same thing as one of the 15 unanswerable test questions (`test-unans-08`), so that correct refusal is not independent of the gate.
 - Passages are sized with an estimate of 4 characters per token. Some, mostly tables, are longer than the 512 tokens the embedding model reads: their end is missing from the vector (lexical search still indexes it). `ragbench embed` reports how many.
-- The citation checker verifies provenance (ids and quotes come from the retrieved passages), not that a quote supports the claim.
+- The citation checker verifies provenance (ids and quotes come from the retrieved passages), not that a quote supports the claim. An article id written in the answer only has to be one of the retrieved ones: no quote is required for it.
+- The model is given the article number, source and text of each passage, not the section titles or the date of the text it comes from, so it can take an old agreement or pay grid for the current one.
+- A question that only names an article by its number ("Que dit l'article L. 3121-27 du Code du travail ?") is poorly served by the default `hybrid` search, which can miss that article; `ragbench questions show "L. 3121-27"` prints it.
 - The test questions were drafted by an LLM from the target article, not written by users or lawyers; the review steps are described in [evals/README.md](evals/README.md) but are not reproducible from this repository. Extra expected articles on 8 Syntec questions may have been found with the lexical search that is being scored.
 - Answers come from one open-weight model in one run; a larger or hosted model was not tried.
 - The retrieval modes were compared on 45 questions, and the 180 paired intervals of the report (45 pairs of modes, 4 metrics) are not corrected for multiple comparisons. "Cannot be told apart" does not mean "equal".
