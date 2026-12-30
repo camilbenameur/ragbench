@@ -470,3 +470,23 @@ def test_dashes_match_whichever_side_wrote_the_unicode_one():
         passages = [{"article_id": "A", "display_num": "L. 3121-27", "text": text}]
         parsed = Parsed(False, written, [{"article_id": "A", "quote": written}])
         assert verify_citations(parsed, passages) == []
+
+
+@pytest.mark.parametrize("written", ["L. 23-113-9", "R. 23-112-99", "L. 122-14-3"])
+def test_an_invented_number_with_a_short_first_part_is_caught(written):
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}]
+    probs = verify_citations(Parsed(False, f"Voir {written}.", quote), P)
+    assert len(probs) == 1 and written in probs[0]
+
+
+@pytest.mark.parametrize(
+    "number, written",
+    [
+        ("L. 23-113-1", "Voir L. 23-113-1."),
+        ("L. 3121-27", "L. 3121-27 a \u00e9t\u00e9 modifi\u00e9."),
+    ],
+)
+def test_a_retrieved_number_passes_whatever_the_length_of_its_first_part(number, written):
+    passages = [{**P[0], "display_num": number}]
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}]
+    assert verify_citations(Parsed(False, written, quote), passages) == []

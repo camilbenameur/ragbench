@@ -58,6 +58,8 @@ The recorded answers were not generated again.
   lower case, with extra spaces, in a list or with a star ("R*1422-1"). Re-scoring the recorded
   gpt-oss-20b answers gives 29 of 45 answered (25 citing an expected article, 8 withheld) instead
   of 28 (24, 9).
+- The citation checker also sees Labour Code numbers whose first part has fewer than four digits
+  ("R. 23-112-99", "L. 122-14-3"), so an invented one no longer passes.
 - The spending cap counts a call at its worst case when it may have been billed and no usage is
   known, counts each retried server error, and uses the output limit that `--extra-body` sets.
 - A rebuild of the index, BM25 tables included, replaces the previous one only once it is

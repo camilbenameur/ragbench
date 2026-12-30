@@ -61,10 +61,12 @@ _ID_RE = re.compile(r"\b(?:LEGIARTI|KALIARTI)\d{12}\b", re.IGNORECASE)
 # Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "D. 1234-5-6", "R*1422-1"). A dash
 # followed by "3121-" starts another number ("L. 3121-27–3121-30" is a range), not a new part of this
 # one.
-_NUMBER = r"(\d{4}-\d+(?:-(?!\d{4}-)\d+)*)\b"
-_NUM_RE = re.compile(r"\b([LRD])\.?\s*(?:\*\.?\s*)?" + _NUMBER, re.IGNORECASE)
-# The next number of a list, which does not repeat the letter ("L. 3121-27 et 3121-28").
-_NEXT_NUM_RE = re.compile(r"\s*(?:,|/|et\b|ou\b|à\b|ainsi que\b)\s*" + _NUMBER)
+_LATER_PARTS = r"-\d+(?:-(?!\d{4}-)\d+)*)\b"
+# After the letter the first part may be shorter: "R. 23-112-99", or "L. 122-14-3" before 2008.
+_NUM_RE = re.compile(r"\b([LRD])\.?\s*(?:\*\.?\s*)?(\d{1,4}" + _LATER_PARTS, re.IGNORECASE)
+# The next number of a list, which does not repeat the letter ("L. 3121-27 et 3121-28"). Without
+# the letter it takes four digits to tell a number from "10-12".
+_NEXT_NUM_RE = re.compile(r"\s*(?:,|/|et\b|ou\b|à\b|ainsi que\b)\s*(\d{4}" + _LATER_PARTS)
 # Hyphens and dashes that stand for "-" (U+2010 to U+2015, and the minus sign U+2212).
 _DASHES = dict.fromkeys([*range(0x2010, 0x2016), 0x2212], "-")
 
