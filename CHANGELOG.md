@@ -77,6 +77,8 @@ The recorded answers were not generated again.
   candidates, RRF k, BM25 and rerank settings, what the index was built from), and the answers
   report shows them.
 - `questions add` no longer breaks a file that has no final newline, nor reuses an id.
+- When the embedded Postgres does not start in a path with a space, the error says so and what to
+  do.
 - `--candidates` above 1000 is refused at the start for the modes that search vectors, instead of
   failing at the first query.
 - `questions show` and `questions add --expect` keep the dots of a number: 7.3 is no longer
