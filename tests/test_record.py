@@ -108,6 +108,9 @@ def test_an_output_that_is_not_a_file_is_written_to_directly(tmp_path):
     with ae.recording(Path(os.devnull)) as add:  # no `/dev/null.partial` to create
         add({"id": "q0"})
     target, link = tmp_path / "target.jsonl", tmp_path / "link.jsonl"
-    link.symlink_to(target)
+    try:
+        link.symlink_to(target)
+    except OSError:  # Windows without the right to create links
+        pytest.skip("links cannot be made here")
     ae.write_records([{"id": "q0"}], link)
     assert link.is_symlink() and ae.read_records(target) == [{"id": "q0"}]
