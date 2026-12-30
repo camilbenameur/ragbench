@@ -49,6 +49,7 @@ The recorded answers were not generated again.
 - Lexical search stemmed the query words twice (`salarié` became `salar`, which matches nothing),
   so that many of them matched nothing. The committed reports of 2026-12-07 (retrieval and
   answers) were obtained with the old query, which `lexical` and `hybrid` no longer use.
+- Lexical and BM25 search find an article typed "L.3121-27" or "L3121-27".
 - The README said vector search goes through the HNSW index. On the embedded PostgreSQL 16.2 the
   query scans the table, so the search there is exact. PostgreSQL 17.12 does use the index.
 - The Code du travail is read from its HTML field, which keeps paragraphs, lists and tables, and

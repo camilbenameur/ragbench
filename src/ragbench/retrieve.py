@@ -10,6 +10,7 @@ Every mode returns passages ranked best first. `to_articles` collapses passages 
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
@@ -27,6 +28,8 @@ DEFAULT_CANDIDATES = 100  # passages taken from each ranker before fusion
 DEFAULT_RERANK_DEPTH = 30  # passages read by the cross-encoder
 
 _SELECT = "passage_id, article_id, source, display_num, text, path"
+# An article of the Code as users type it: "L.3121-27", "l3121-27", "R*1422-1".
+_ARTICLE_REF = re.compile(r"\b([LRD])\.?\s*(\*?\d{1,4}(?:-\d+)+)", re.IGNORECASE)
 
 
 class NoEmbedder(RuntimeError):
@@ -85,6 +88,17 @@ def _hit(row, score: float) -> Hit:
     return Hit(*row, score=float(score))
 
 
+def _with_spaced_refs(query: str) -> str:
+    """The query for the word rankers, with "L. 3121-27" added for each article typed otherwise.
+
+    PostgreSQL reads "L.3121-27" as one word, which the article numbered "L. 3121-27" does not
+    hold. What was typed stays: some texts write it that way. A query already spelled like the
+    index comes back unchanged.
+    """
+    refs = [(m[0], f"{m[1].upper()}. {m[2]}") for m in _ARTICLE_REF.finditer(query)]
+    return " ".join([query, *(spaced for typed, spaced in refs if typed != spaced)])
+
+
 def lexical(conn: psycopg.Connection, query: str, limit: int = DEFAULT_CANDIDATES) -> list[Hit]:
     """Full-text search, 'french' configuration, any query word may match (OR), ts_rank order.
 
@@ -95,7 +109,7 @@ def lexical(conn: psycopg.Connection, query: str, limit: int = DEFAULT_CANDIDATE
     row = conn.execute(
         "SELECT string_agg(quote_literal(lexeme), ' | ') FROM unnest(to_tsvector('french', %s)) "
         "WHERE ts_lexize('french_stem', lexeme) IS DISTINCT FROM '{}'",
-        (query,),
+        (_with_spaced_refs(query),),
     ).fetchone()
     if not row or not row[0]:
         return []
@@ -135,7 +149,7 @@ def bm25(
         " GROUP BY x.passage_id ORDER BY score DESC, x.passage_id LIMIT %(limit)s) AS top "
         "USING (passage_id) ORDER BY score DESC, passage_id"
     )
-    params = {"q": query, "k1": k1, "b": b, "limit": limit}
+    params = {"q": _with_spaced_refs(query), "k1": k1, "b": b, "limit": limit}
     return [_hit(r[:-1], r[-1]) for r in conn.execute(sql, params).fetchall()]
 
 
