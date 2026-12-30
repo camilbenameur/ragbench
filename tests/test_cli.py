@@ -93,6 +93,24 @@ def test_paid_prices_need_the_opt_in_and_a_cap(over, provider):
     assert provider.calls == 0
 
 
+PAID_FLAGS = [
+    "--provider", "openai-compat", "--base-url", "http://127.0.0.1:1/v1", "--model", "m",
+    "--price-in", "1000", "--price-out", "2000", "--max-usd", "10", "--accept-paid-calls",
+]  # fmt: skip
+PAID_COST = (10 * 1000 + 10 * 2000) / 1e6  # what `FakeProvider` reports: 10 tokens each way
+
+
+def test_answer_records_the_cost_of_a_paid_call(tmp_path, provider):
+    out = answered(tmp_path, [context(evidence=0.95)], *PAID_FLAGS)
+    assert json.loads(out.read_text())["cost_usd_est"] == pytest.approx(PAID_COST)
+
+
+def test_ask_reports_the_cost_of_a_paid_call(on_test_db, provider, capsys):
+    run, _, _ = on_test_db
+    assert run("ask", *PAID_FLAGS, "--min-evidence", -1, "durée légale du travail") == 0
+    assert json.loads(capsys.readouterr().out)["cost_usd_est"] == pytest.approx(PAID_COST)
+
+
 def test_a_cap_without_any_price_is_refused(provider):
     with pytest.raises(SystemExit, match="--price-in"):
         cli._make_llm(args(max_usd=0.01, accept_paid_calls=True))
