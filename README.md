@@ -119,7 +119,7 @@ The commands below are for Linux. `install-tools.sh` puts Terraform in `~/.local
 
 ```bash
 scripts/install-tools.sh all && scripts/floci.sh up && scripts/infra-test.sh   # fmt, validate, apply, empty second plan
-AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration
+AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration tests/integration
 ```
 
 ## Limits
