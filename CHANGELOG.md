@@ -41,6 +41,9 @@ The recorded answers were not generated again.
   shards of other inputs. `embed` with a single shard merges it at once.
 - `answer-eval --record` writes to `<file>.partial` and renames it once the run has finished.
 - A replay uses the evidence gate stored in the records.
+- Without `--provider openai-compat`, the offline stub says on stderr that no model is called, and
+  the options of a model server (`--base-url`, `--model`, prices, a cap...) are refused instead of
+  being ignored.
 - A request for an answer retries a 429, a 5xx or a failed connection twice, after 2 s and 8 s.
 - `POST /ask` answers 502 when the model server fails.
 

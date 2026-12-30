@@ -48,9 +48,29 @@ def provider(monkeypatch):
     return FakeProvider
 
 
-def test_stub_provider_needs_no_flag():
-    model, pricing = cli._make_llm(args(provider="stub"))
+def test_stub_provider_needs_no_flag_and_says_that_no_model_is_called(capsys):
+    model, pricing = cli._make_llm(args(provider="stub", base_url=None, model=None))
     assert model.name == "stub" and pricing.input_per_mtok == 0
+    out, err = capsys.readouterr()
+    assert "offline stub" in err and out == ""
+
+
+@pytest.mark.parametrize(
+    "flag, over",
+    [
+        ("--base-url", {"base_url": "http://127.0.0.1:1/v1"}),
+        ("--model", {"model": "m"}),
+        ("--extra-body", {"extra_body": "{}"}),
+        ("--price-in", {"price_in": 1.0}),
+        ("--price-out", {"price_out": 1.0}),
+        ("--max-usd", {"max_usd": 0.0}),
+        ("--accept-paid-calls", {"accept_paid_calls": True}),
+        ("--key-from-secrets-manager", {"key_from_secrets_manager": True}),
+    ],
+)
+def test_the_stub_refuses_the_options_of_a_model_server(flag, over):
+    with pytest.raises(SystemExit, match=f"{flag} given without --provider openai-compat"):
+        cli._make_llm(args(**{"provider": "stub", "base_url": None, "model": None, **over}))
 
 
 @pytest.mark.parametrize("over", [{"base_url": None}, {"model": None}])

@@ -333,6 +333,26 @@ def _make_llm(args):
     from .llm import CostGuard, GuardedLLM, OpenAICompatLLM, Pricing, StubLLM
 
     if args.provider == "stub":
+        options = {
+            "--base-url": args.base_url is not None,
+            "--model": args.model is not None,
+            "--extra-body": args.extra_body is not None,
+            "--price-in": args.price_in != 0,
+            "--price-out": args.price_out != 0,
+            "--max-usd": args.max_usd is not None,
+            "--accept-paid-calls": args.accept_paid_calls,
+            "--key-from-secrets-manager": args.key_from_secrets_manager,
+        }
+        if given := [flag for flag, used in options.items() if used]:
+            raise SystemExit(
+                f"{', '.join(given)} given without --provider openai-compat: "
+                "the default stub calls no model"
+            )
+        print(
+            "no model is configured: the answers come from the offline stub, which quotes the "
+            "first passage (--provider openai-compat asks a model)",
+            file=sys.stderr,
+        )
         return StubLLM(), Pricing(0.0, 0.0)
     missing = [n for n, v in [("--base-url", args.base_url), ("--model", args.model)] if not v]
     if missing:
@@ -764,7 +784,13 @@ def main(argv: list[str] | None = None) -> int:
     ev_.set_defaults(func=cmd_eval)
 
     def llm_opts(sp):
-        sp.add_argument("--provider", choices=["stub", "openai-compat"], default="stub")
+        sp.add_argument(
+            "--provider",
+            choices=["stub", "openai-compat"],
+            default="stub",
+            help="stub (default): no model is called, the first passage is quoted; "
+            "openai-compat: ask the server at --base-url",
+        )
         sp.add_argument("--base-url", help="openai-compat: e.g. http://127.0.0.1:8080/v1")
         sp.add_argument("--model", help="openai-compat: model name sent in the request")
         sp.add_argument(
