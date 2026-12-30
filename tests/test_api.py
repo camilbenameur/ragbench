@@ -126,6 +126,23 @@ def test_a_deployment_without_a_reranker_answers_503_to_the_rerank_modes(indexed
         assert r.status_code == 503 and "no reranker" in r.json()["detail"]
 
 
+def test_before_the_index_is_built_the_api_answers_503_and_says_what_to_run(fresh_db):
+    conn = db.connect(Path("unused"), url=fresh_db)
+    try:
+        client = TestClient(create_app(Retriever(conn, HashEmbedder()), StubLLM()))
+        replies = [
+            client.get("/search", params={"q": "durée légale", "mode": mode})
+            for mode in ("lexical", "vector", "hybrid", "bm25")
+        ]
+        replies.append(client.post("/ask", json={"question": "Quelle est la durée légale ?"}))
+        replies.append(client.get("/healthz"))
+        for r in replies:
+            assert r.status_code == 503
+            assert r.json() == {"detail": "no `passages` table here: run `ragbench index`"}
+    finally:
+        conn.close()
+
+
 def test_ask_answers_429_when_the_spending_cap_is_reached(indexed_conn):
     class OverBudget:
         name = "over-budget"

@@ -67,6 +67,8 @@ The recorded answers were not generated again.
   extra.
 - A citation returned by `ask`, `answer` and `/ask` holds `article_id` and `quote` only: other keys
   written by the model were passed on as part of a checked answer.
+- Before `ragbench index` has run, `/search`, `/ask` and `/healthz` answer 503 and say what to run,
+  instead of a 500 or "database unavailable".
 - The spending cap counts a call at its worst case when it may have been billed and no usage is
   known, counts each retried server error, and uses the output limit that `--extra-body` sets.
 - Token counts of zero for the prompt, or below zero, count as no usage: a priced call is then
