@@ -67,6 +67,8 @@ The recorded answers were not generated again.
   extra.
 - The spending cap counts a call at its worst case when it may have been billed and no usage is
   known, counts each retried server error, and uses the output limit that `--extra-body` sets.
+- Token counts of zero for the prompt, or below zero, count as no usage: a priced call is then
+  charged its worst case instead of nothing.
 - A rebuild of the index, BM25 tables included, replaces the previous one only once it is
   complete.
 - The API reopens a lost database connection, and no longer holds its lock while writing the log of

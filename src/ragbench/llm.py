@@ -48,7 +48,7 @@ class LLMResult:
     text: str
     usage: Usage
     model: str
-    usage_reported: bool = True  # False: the server sent no token counts, `usage` is zero
+    usage_reported: bool = True  # False: no token counts, or counts that cannot be true
 
 
 def _not_billed(e: Exception) -> Exception:
@@ -333,4 +333,6 @@ class OpenAICompatLLM:
             raise LLMError(f"unexpected response shape from {self.public_url}") from e
         if not isinstance(text, str):
             raise LLMError(f"unexpected response shape from {self.public_url}: content is not text")
-        return LLMResult(text, used, self.model, usage_reported=None not in counts)
+        # A prompt is never empty: a zero or negative count is a server that does not know.
+        reported = None not in counts and used.input_tokens > 0 and used.output_tokens >= 0
+        return LLMResult(text, used, self.model, usage_reported=reported)

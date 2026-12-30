@@ -355,7 +355,17 @@ def test_a_call_that_may_have_been_billed_is_charged_the_worst_case(failure):
     assert g.guard.spent == pytest.approx(WORST_OF_HELLO)
 
 
-@pytest.mark.parametrize("usage", [None, {}, {"prompt_tokens": 12}])
+@pytest.mark.parametrize(
+    "usage",
+    [
+        None,
+        {},
+        {"prompt_tokens": 12},
+        {"prompt_tokens": 0, "completion_tokens": 0},
+        {"prompt_tokens": -500, "completion_tokens": 5},
+        {"prompt_tokens": 12, "completion_tokens": -500},
+    ],
+)
 def test_an_answer_without_usage_is_charged_the_worst_case(usage):
     import httpx
 
