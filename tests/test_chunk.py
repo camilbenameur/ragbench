@@ -1,3 +1,5 @@
+import pytest
+
 from ragbench.chunk import approx_tokens, chunk_all, chunk_article, context_prefix, split_text
 from ragbench.parse import Article
 
@@ -67,11 +69,19 @@ def test_table_rows_that_open_a_passage_get_the_introducing_sentence_back():
     assert all(intro in p for p in parts if "Ancienneté" in p)
 
 
-def test_oversized_paragraph_is_cut_on_sentences():
-    text = ". ".join(f"Phrase {i} " + "x " * 50 for i in range(30)) + "."
-    chunks = split_text(text, max_tokens=400)
+@pytest.mark.parametrize(
+    "text",
+    [
+        ". ".join(f"Phrase {i} " + "x " * 50 for i in range(30)) + ".",
+        " ".join(f"mot{i}" for i in range(900)),  # one sentence longer than the budget
+    ],
+    ids=["sentences", "one-sentence"],
+)
+def test_oversized_paragraph_is_cut_on_sentences(text):
+    chunks = split_text(text, max_tokens=400, overlap=False)
     assert len(chunks) > 1
     assert all(approx_tokens(c) <= 400 for c in chunks)
+    assert " ".join(chunks).split() == text.split()  # nothing is lost
 
 
 def test_chunk_all_numbers_parts():
