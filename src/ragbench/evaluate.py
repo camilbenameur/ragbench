@@ -123,10 +123,12 @@ def summarise(
 
 
 def git_commit() -> str | None:
+    """Short commit of the checkout that holds this package, with `-dirty` when a tracked file is
+    modified; None outside a repository. The directory the command runs in plays no part."""
+    package = str(Path(__file__).parent)
+    command = ["git", "-C", package, "describe", "--always", "--dirty", "--exclude", "*"]
     try:
-        out = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True
-        )
+        out = subprocess.run(command, capture_output=True, text=True, check=True)
         return out.stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return None

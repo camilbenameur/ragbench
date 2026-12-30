@@ -9,6 +9,7 @@ live run and a replay. A replay of records written by `StubLLM` tests this code,
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -57,10 +58,12 @@ def run_live(
     generation: dict | None = None,
     on_record: Callable[[dict], None] | None = None,
 ) -> list[dict]:
+    retrieval = retriever.settings(cfg.mode)
     out = []
     for q in questions:
         a = ask(q.question, retriever, llm, cfg, sink, route="answer-eval")
         rec = make_record(q, a, llm.name)
+        rec["retrieval"] = retrieval
         if generation:
             rec["generation"] = generation
         if on_record:
@@ -129,6 +132,9 @@ def build_report(records: list[dict], min_evidence: float, meta: dict) -> dict:
     generation = [
         g for g in {json.dumps(r.get("generation"), sort_keys=True) for r in records} if g != "null"
     ]
+    retrieval = sorted(
+        {json.dumps(r["retrieval"], sort_keys=True) for r in records if r.get("retrieval")}
+    )
     drafts = [r["id"] for r in records if r["author"] == "draft-dev" or r["split"] == "dev"]
     llms = sorted({r["llm"] for r in records})
     stub = llms == ["stub"]
@@ -143,6 +149,7 @@ def build_report(records: list[dict], min_evidence: float, meta: dict) -> dict:
         **meta,
         "llms": llms,
         "generation": [json.loads(g) for g in generation] or None,
+        **({"retrieval": [json.loads(s) for s in retrieval]} if retrieval else {}),
         "n_questions": len(records),
         "tokens_in": sum(r["tokens_in"] for r in records),
         "tokens_out": sum(r["tokens_out"] for r in records),
@@ -175,6 +182,10 @@ def render_markdown(r: dict) -> str:
             if r.get("generation")
             else ["- generation settings: not recorded"]
         ),
+        *[
+            f"- retrieval settings: {json.dumps(s, sort_keys=True)}"
+            for s in r.get("retrieval") or []
+        ],
         f"- questions: {r['n_questions']} ({r['n_answerable']} answerable, "
         f"{r['n_unanswerable']} unanswerable); estimated cost {r['cost_usd_est']} USD "
         f"({r['tokens_in']} tokens in, {r['tokens_out']} out)",
@@ -198,15 +209,34 @@ def render_markdown(r: dict) -> str:
     return "\n".join(L)
 
 
+def _file_to_replace(path: Path) -> Path | None:
+    """The file that a finished run replaces: `path`, or what the link `path` points to.
+
+    None when `path` must be written to directly: a device, a pipe, or a stream of the process
+    such as `/dev/stdout`, whose file the shell holds open.
+    """
+    for _ in range(40):  # a loop of links ends in None, and `open` reports it
+        parent = Path(os.path.realpath(path.parent))
+        if parent.is_relative_to("/proc") or parent == Path("/dev/fd"):
+            return None
+        if not path.is_symlink():
+            return path if path.is_file() or not path.exists() else None
+        path = parent / os.readlink(path)
+    return None
+
+
 @contextmanager
 def recording(path: Path) -> Iterator[Callable[[dict], None]]:
     """Yield a function that appends one record to `<path>.partial` at once.
 
     The file takes the name `path` only if the block ends without an error, so the answers of an
-    interrupted run are kept but are not mistaken for a full run.
+    interrupted run are kept but are not mistaken for a full run. For a link to a file, this
+    applies to the file it points to, and the link stays. A device, a pipe or `/dev/stdout` is
+    written to directly: there is no file to replace.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(path.name + ".partial")
+    target = _file_to_replace(path)
+    partial = path if target is None else target.with_name(target.name + ".partial")
     with partial.open("w", encoding="utf-8") as f:
 
         def add(rec: dict) -> None:
@@ -214,7 +244,8 @@ def recording(path: Path) -> Iterator[Callable[[dict], None]]:
             f.flush()
 
         yield add
-    partial.replace(path)
+    if target is not None:
+        partial.replace(target)
 
 
 def write_records(records: list[dict], path: Path) -> None:
@@ -224,11 +255,9 @@ def write_records(records: list[dict], path: Path) -> None:
 
 
 def read_records(path: Path) -> list[dict]:
-    return [
-        json.loads(line)
-        for line in Path(path).read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    # line by line: `splitlines` also cuts at U+2028, U+2029 and U+0085, which JSON leaves as is
+    with Path(path).open(encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
 
 
 def write_report(report: dict, out_dir: Path, tag: str = "") -> tuple[Path, Path]:

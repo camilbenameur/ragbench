@@ -21,6 +21,14 @@ def test_ci_infra_job_applies_terraform_to_the_emulator_with_no_secret():
     assert "secrets." not in (ROOT / ".github" / "workflows" / "ci.yml").read_text()
 
 
+def test_the_documented_integration_command_collects_only_the_integration_tests():
+    """The other test files import extras that this part of the README does not install."""
+    for path in ("README.md", "tests/integration/test_floci.py"):
+        text = (ROOT / path).read_text(encoding="utf-8")
+        commands = re.findall(r"pytest -m integration.*", text)
+        assert commands == ["pytest -m integration tests/integration"], path
+
+
 def test_a_failed_resource_check_fails_the_integration_tests_in_ci(monkeypatch):
     spec = importlib.util.spec_from_file_location(
         "floci_tests", ROOT / "tests/integration/test_floci.py"
@@ -58,9 +66,12 @@ def test_iam_policy_has_no_wildcard_action_or_resource():
     main = (TF / "main.tf").read_text()
     block = main[main.index('data "aws_iam_policy_document" "app"') :]
     block = block[: block.index('resource "aws_iam_role" "app"')]
+    actions = re.findall(r"\bactions\s*=\s*\[(.*?)\]", block, re.DOTALL)
+    assert actions and len(actions) == len(re.findall(r"\bactions\b", block))  # every list is read
+    assert not [a for a in actions if "*" in a]  # nor a partial one, such as "s3:Put*"
     assert '"*"' not in block and ':*"]' not in block.replace(
         "${aws_cloudwatch_log_group.app.arn}:*", ""
-    )
+    )  # the resources
 
 
 # boto3 call -> IAM action. Only the calls of the runtime paths (serve/ask/worker/eval upload).

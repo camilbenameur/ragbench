@@ -34,13 +34,19 @@ The recorded answers were not generated again.
 - Python 3.13 and later are refused (`pgserver` has no wheel for them) and `.python-version` pins
   3.12. `pgserver` is not installed on ARM Linux: set `DATABASE_URL` there.
 - The embedded Postgres stops when the last process using it exits normally (Ctrl+C included); a
-  process ended by SIGTERM leaves it running.
+  killed process leaves it running, and later ones no longer stop it until
+  `data/pgdata/.handle_pids.json` is deleted.
 - `--max-usd` or `--accept-paid-calls` without a price is refused, as is an output limit in
   `--extra-body` that the cap cannot count.
 - `eval` refuses an index built from other passages or another model. `embed --merge` refuses
   shards of other inputs. `embed` with a single shard merges it at once.
-- `answer-eval --record` writes to `<file>.partial` and renames it once the run has finished.
+- `answer-eval --record`, `retrieve --out` and `answer --out` write to `<file>.partial` and rename
+  it once the run has finished, so a run that fails leaves the previous file as it was. For a link
+  to a file, both names are those of that file, and the link stays.
 - A replay uses the evidence gate stored in the records.
+- Without `--provider openai-compat`, the offline stub says on stderr that no model is called, and
+  the options of a model server (`--base-url`, `--model`, prices, a cap...) are refused instead of
+  being ignored.
 - A request for an answer retries a 429, a 5xx or a failed connection twice, after 2 s and 8 s.
 - `POST /ask` answers 502 when the model server fails.
 
@@ -48,6 +54,7 @@ The recorded answers were not generated again.
 - Lexical search stemmed the query words twice (`salarié` became `salar`, which matches nothing),
   so that many of them matched nothing. The committed reports of 2026-12-07 (retrieval and
   answers) were obtained with the old query, which `lexical` and `hybrid` no longer use.
+- Lexical and BM25 search find an article typed "L.3121-27" or "L3121-27".
 - The README said vector search goes through the HNSW index. On the embedded PostgreSQL 16.2 the
   query scans the table, so the search there is exact. PostgreSQL 17.12 does use the index.
 - The Code du travail is read from its HTML field, which keeps paragraphs, lists and tables, and
@@ -58,17 +65,48 @@ The recorded answers were not generated again.
   lower case, with extra spaces, in a list or with a star ("R*1422-1"). Re-scoring the recorded
   gpt-oss-20b answers gives 29 of 45 answered (25 citing an expected article, 8 withheld) instead
   of 28 (24, 9).
+- The citation checker also sees Labour Code numbers whose first part has fewer than four digits,
+  when their letter is written ("R. 23-112-99", "L. 122-14-3"), so an invented one no longer passes.
+- The citation checker also sees an article id in the answer text that has a digit missing or
+  extra.
+- A citation returned by `ask`, `answer` and `/ask` holds `article_id` and `quote` only: other keys
+  written by the model were passed on as part of a checked answer.
+- Before `ragbench index` has run, `/search`, `/ask` and `/healthz` answer 503 and say what to run,
+  instead of a 500 or "database unavailable".
+- A `malformed_output` answer that the server cut at the token limit says so in its problems, and
+  names the option that raises the limit.
+- A recording or a question file that holds U+2028, U+2029 or U+0085 is read back.
 - The spending cap counts a call at its worst case when it may have been billed and no usage is
   known, counts each retried server error, and uses the output limit that `--extra-body` sets.
+- Token counts of zero for the prompt, or below zero, count as no usage: a priced call is then
+  charged its worst case instead of nothing.
 - A rebuild of the index, BM25 tables included, replaces the previous one only once it is
   complete.
 - The API reopens a lost database connection, and no longer holds its lock while writing the log of
   a search. The DynamoDB log mirror gives up after one short attempt.
 - A task that runs longer than the queue's visibility timeout is no longer delivered twice.
 - Text files are read and written as UTF-8 whatever the locale.
+- A bootstrap bound that is exactly 0 is written as 0, not as `-0.000`, so a tie no longer reads as
+  a difference.
 - Reports write `null` instead of `NaN`, and the retrieval report records the PostgreSQL and
   pgvector versions.
+- The commit named in a report is that of the checkout holding the package, whatever the current
+  directory, with `-dirty` when a tracked file is modified, and `eval` and a live `answer-eval`
+  read it when they start.
+- `retrieve` and a live `answer-eval` store the retrieval settings with each record (mode,
+  candidates, RRF k, BM25 and rerank settings, what the index was built from), and the answers
+  report shows them.
 - `questions add` no longer breaks a file that has no final newline, nor reuses an id.
+- `eval` and `answer-eval` refuse a `--tag` with a slash or a backslash before they start, instead
+  of failing when they write the report, after every question has run.
+- A `--base-url` without `http://` or `https://` is refused at start-up. It used to fail at the
+  first answer, and a password in it was written to logs and records.
+- When the embedded Postgres does not start in a path with a space, the error says so and what to
+  do.
+- `--candidates` above 1000 is refused at the start for the modes that search vectors, instead of
+  failing at the first query.
+- `questions show` and `questions add --expect` keep the dots of a number: 7.3 is no longer
+  confused with 73, and a number that does not exist is not taken for another one.
 - The package and the API report version 0.1.0, and the Docker image installs the `llm` extra.
 
 ### Security
@@ -79,6 +117,9 @@ The recorded answers were not generated again.
 - `serve` no longer writes the query string of `/search` (the question) to the access log unless
   `--log-text` is set.
 - The `aws` commands ignore `HTTP_PROXY` for the loopback emulator.
+- An API key is sent without the spaces or line ending around it, and one that holds a line break,
+  a control character or a non-ASCII character is refused at start-up. httpx used to refuse such a
+  header with a message that quoted the key, in the server log and in the CLI traceback.
 
 ## [0.1.0]
 

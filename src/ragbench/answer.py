@@ -57,14 +57,17 @@ Every claim must be supported by a citation whose quote is copied verbatim from 
 If the passages do not contain the answer, reply {"refusal": true, "answer": null, "citations": []}.
 Never cite an id that is not in the provided passages."""
 
-_ID_RE = re.compile(r"\b(?:LEGIARTI|KALIARTI)\d{12}\b", re.IGNORECASE)
+# Any run of digits: an id miscopied with a digit more or less points to no article either.
+_ID_RE = re.compile(r"\b(?:LEGIARTI|KALIARTI)\d+", re.IGNORECASE)
 # Citation numbers of the Labour Code ("L. 3121-27", "R3121-1", "D. 1234-5-6", "R*1422-1"). A dash
 # followed by "3121-" starts another number ("L. 3121-27–3121-30" is a range), not a new part of this
 # one.
-_NUMBER = r"(\d{4}-\d+(?:-(?!\d{4}-)\d+)*)\b"
-_NUM_RE = re.compile(r"\b([LRD])\.?\s*(?:\*\.?\s*)?" + _NUMBER, re.IGNORECASE)
-# The next number of a list, which does not repeat the letter ("L. 3121-27 et 3121-28").
-_NEXT_NUM_RE = re.compile(r"\s*(?:,|/|et\b|ou\b|à\b|ainsi que\b)\s*" + _NUMBER)
+_LATER_PARTS = r"-\d+(?:-(?!\d{4}-)\d+)*)\b"
+# After the letter the first part may be shorter: "R. 23-112-99", or "L. 122-14-3" before 2008.
+_NUM_RE = re.compile(r"\b([LRD])\.?\s*(?:\*\.?\s*)?(\d{1,4}" + _LATER_PARTS, re.IGNORECASE)
+# The next number of a list, which does not repeat the letter ("L. 3121-27 et 3121-28"). Without
+# the letter it takes four digits to tell a number from "10-12".
+_NEXT_NUM_RE = re.compile(r"\s*(?:,|/|et\b|ou\b|à\b|ainsi que\b)\s*(\d{4}" + _LATER_PARTS)
 # Hyphens and dashes that stand for "-" (U+2010 to U+2015, and the minus sign U+2212).
 _DASHES = dict.fromkeys([*range(0x2010, 0x2016), 0x2212], "-")
 
@@ -149,7 +152,9 @@ def parse_output(raw: str) -> Parsed:
     ans = d.get("answer")
     if ans is not None and not isinstance(ans, str):
         raise MalformedOutput("'answer' must be a string or null")
-    return Parsed(d["refusal"], ans, cites)
+    # only the two keys that are checked: anything else would be served as if it had been
+    checked = [{"article_id": c["article_id"], "quote": c["quote"]} for c in cites]
+    return Parsed(d["refusal"], ans, checked)
 
 
 def verify_citations(parsed: Parsed, passages: list[dict]) -> list[str]:
@@ -285,6 +290,11 @@ def answer_from_context(
     with log.step("verify") as st:
         status, parsed, problems = decide(res.text, passages)
         st.update(status=status, n_problems=len(problems))
+    if status == "malformed_output" and res.finish_reason == "length":
+        problems.append(
+            "the output was cut at the token limit of the request, which "
+            "`--extra-body '{\"max_tokens\": ...}'` raises"
+        )
     answered = status == "answered"
     return Answer(
         status,

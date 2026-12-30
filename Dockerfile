@@ -1,4 +1,4 @@
-# Not built or run in the development environment (no Docker access there): unverified.
+# Built and run on x86_64 Linux against PostgreSQL 17, with made-up passages and the offline stub; not with the real corpus.
 FROM python:3.12-slim
 
 RUN pip install --no-cache-dir uv==0.13.7

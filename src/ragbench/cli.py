@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 import statistics
 import sys
 import time
@@ -12,6 +13,7 @@ from collections import Counter
 from collections.abc import Iterable
 from contextlib import nullcontext
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import embed as embed_mod
 from . import fetch as fetch_mod
@@ -32,6 +34,13 @@ def positive_int(text: str) -> int:
     if n < 1:
         raise argparse.ArgumentTypeError(f"must be at least 1, got {n}")
     return n
+
+
+def report_tag(text: str) -> str:
+    """A `--tag` ends the name of the report files: refused before the run, not at the write."""
+    if "/" in text or "\\" in text:
+        raise argparse.ArgumentTypeError(f"is part of a file name, without / or \\: got {text!r}")
+    return text
 
 
 def corpus_stats(articles, passages) -> dict:
@@ -145,6 +154,11 @@ def _retriever(args, modes: Iterable[str] = ("hybrid",)):
     specs = [retrieve_mod.mode_spec(m) for m in modes]
     emb = reranker = None
     if any("vector" in s.rankers for s in specs):
+        if args.candidates > retrieve_mod.MAX_VECTOR_CANDIDATES:
+            raise SystemExit(
+                f"--candidates {args.candidates}: a vector search takes at most "
+                f"{retrieve_mod.MAX_VECTOR_CANDIDATES}, the limit of pgvector's hnsw.ef_search"
+            )
         emb = (
             embed_mod.HashEmbedder()
             if args.fake_embedder
@@ -183,11 +197,16 @@ def cmd_search(args) -> int:
 
 
 def _resolve(conn, ref: str) -> list[tuple]:
-    """Article id or citation number ('L. 3121-27', 'l3121-27') -> matching (id, source, num)."""
-    norm = "".join(ref.split()).replace(".", "").lower()
+    """Article id or citation number ('L. 3121-27', 'l3121-27') -> matching (id, source, num).
+
+    Spaces, case and a final dot do not count, nor the dot after the L, R or D of the Code. Every
+    other dot does: in the Syntec agreement, 7.3 and 73 are two articles.
+    """
+    norm = re.sub(r"^([lrd])\.", r"\1", "".join(ref.split()).lower()).rstrip(".")
+    number = r"rtrim(regexp_replace(lower(replace(display_num, ' ', '')), '^([lrd])\.', '\1'), '.')"
     return conn.execute(
         "SELECT DISTINCT article_id, source, display_num FROM passages "
-        "WHERE article_id = %s OR lower(translate(display_num, ' .', '')) = %s ORDER BY 1",
+        f"WHERE article_id = %s OR {number} = %s ORDER BY 1",
         (ref, norm),
     ).fetchall()
 
@@ -278,6 +297,9 @@ def cmd_eval(args) -> int:
         print("no question to evaluate", file=sys.stderr)
         return 1
     modes = args.modes.split(",")
+    # the code and the corpus of this run, read before a commit or a `fetch` can change them
+    commit = ev.git_commit()
+    lock = json.loads(args.lock.read_text(encoding="utf-8")) if args.lock.exists() else {}
     r = _retriever(args, modes)
     built = db.index_provenance(r.conn)
     if built is None:
@@ -288,12 +310,12 @@ def cmd_eval(args) -> int:
     elif r.embedder and not built["revision"]:
         print("warning: the index records no model revision", file=sys.stderr)
     per_mode = {m: ev.run_mode(r, qs, m) for m in modes}
-    lock = json.loads(args.lock.read_text(encoding="utf-8")) if args.lock.exists() else {}
     corpus = ", ".join(f"{e['package']}@{e['version']}" for e in lock.get("sources", [])) or "n/a"
     meta = {
+        "git_commit": commit,
         "embedding_model": r.embedder.name if r.embedder else "n/a",
         "embedding_revision": getattr(r.embedder, "revision", None),
-        "rrf_k": args.rrf_k,
+        "rrf_k": r.rrf_k,
         "candidates": r.candidates,
         "bm25_k1": r.bm25_k1,
         "bm25_b": r.bm25_b,
@@ -327,16 +349,48 @@ def _uncountable_limits(extra: dict) -> list[str]:
     return bad
 
 
+def _is_http_url(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        _ = parts.port  # raises for a port that is not a number
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(parts.hostname)
+
+
 def _make_llm(args):
     """`--provider stub` (default, offline) or `--provider openai-compat` (any OpenAI-compatible
     chat-completions endpoint). Prices default to 0 (local models); a priced run needs a cap."""
     from .llm import CostGuard, GuardedLLM, OpenAICompatLLM, Pricing, StubLLM
 
     if args.provider == "stub":
+        options = {
+            "--base-url": args.base_url is not None,
+            "--model": args.model is not None,
+            "--extra-body": args.extra_body is not None,
+            "--price-in": args.price_in != 0,
+            "--price-out": args.price_out != 0,
+            "--max-usd": args.max_usd is not None,
+            "--accept-paid-calls": args.accept_paid_calls,
+            "--key-from-secrets-manager": args.key_from_secrets_manager,
+        }
+        if given := [flag for flag, used in options.items() if used]:
+            raise SystemExit(
+                f"{', '.join(given)} given without --provider openai-compat: "
+                "the default stub calls no model"
+            )
+        print(
+            "no model is configured: the answers come from the offline stub, which quotes the "
+            "first passage (--provider openai-compat asks a model)",
+            file=sys.stderr,
+        )
         return StubLLM(), Pricing(0.0, 0.0)
     missing = [n for n, v in [("--base-url", args.base_url), ("--model", args.model)] if not v]
     if missing:
         raise SystemExit(f"--provider openai-compat needs {' and '.join(missing)}")
+    if not _is_http_url(args.base_url):
+        # the value is not repeated: without its scheme, `public_url` cannot find a password in it
+        raise SystemExit("--base-url must be an http:// or https:// URL with a host name")
     pricing = Pricing(args.price_in, args.price_out)
     priced = bool(pricing.input_per_mtok or pricing.output_per_mtok)
     if priced and (args.max_usd is None or not args.accept_paid_calls):
@@ -364,14 +418,17 @@ def _make_llm(args):
         from . import aws
 
         key = aws.get_llm_key(aws.AwsConfig.from_env())
-    inner = OpenAICompatLLM(
-        args.base_url,
-        args.model,
-        api_key_env=args.api_key_env,
-        api_key=key,
-        timeout=args.timeout,
-        extra_body=extra,
-    )
+    try:
+        inner = OpenAICompatLLM(
+            args.base_url,
+            args.model,
+            api_key_env=args.api_key_env,
+            api_key=key,
+            timeout=args.timeout,
+            extra_body=extra,
+        )
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
     cap = args.max_usd if args.max_usd is not None else float("inf")
     return GuardedLLM(inner, CostGuard(cap, pricing)), pricing
 
@@ -438,6 +495,7 @@ def _upload_reports(args, *paths: Path) -> None:
 def cmd_retrieve(args) -> int:
     """Retrieval only: write the passages and the evidence score of each question to a JSONL file."""
     from .answer import hit_to_passage, retrieve_with_evidence
+    from .answer_eval import recording
 
     ids = {json.loads(line)["article_id"] for line in _passages_path(args).open(encoding="utf-8")}
     qs = qmod.load(args.questions, ids)
@@ -447,8 +505,8 @@ def cmd_retrieve(args) -> int:
         print("no question to retrieve for", file=sys.stderr)
         return 1
     r = _retriever(args, [args.mode, "vector"])  # the evidence score needs the vector side
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open("w", encoding="utf-8") as f:
+    retrieval = r.settings(args.mode)
+    with recording(args.out) as add:
         for q in qs:
             hits, evidence = retrieve_with_evidence(r, q.question, args.passages, args.mode)
             rec = {
@@ -461,8 +519,9 @@ def cmd_retrieve(args) -> int:
                 "mode": args.mode,
                 "evidence_score": evidence,
                 "passages": [hit_to_passage(h) for h in hits],
+                "retrieval": retrieval,
             }
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            add(rec)
     print(f"wrote {len(qs)} contexts to {args.out}")
     return 0
 
@@ -470,7 +529,7 @@ def cmd_retrieve(args) -> int:
 def cmd_answer(args) -> int:
     """Generation only, from contexts written by `retrieve`: gate, model, citation check."""
     from .answer import AskConfig, answer_from_context
-    from .answer_eval import answer_fields
+    from .answer_eval import answer_fields, recording
     from .obslog import RequestLog, question_fingerprint
 
     contexts = [json.loads(line) for line in args.contexts.open(encoding="utf-8") if line.strip()]
@@ -490,9 +549,8 @@ def cmd_answer(args) -> int:
         )
         generation["passages"] = held
     sink = _sink(args)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
     counts: Counter = Counter()
-    with args.out.open("w", encoding="utf-8") as f:
+    with recording(args.out) as add:
         for c in contexts:
             log = RequestLog(sink, "answer")
             log.set(**question_fingerprint(c["question"]), llm=llm.name)
@@ -506,7 +564,7 @@ def cmd_answer(args) -> int:
             log.close()
             rec = {**c, **answer_fields(a, llm.name), "generation": generation}
             rec.update(status=a.status, answer=a.answer, citations=a.citations, problems=a.problems)
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            add(rec)
             counts[a.status] += 1
     n = len(contexts)
     refused = counts["refused_no_evidence"] + counts["refused_by_model"]
@@ -531,6 +589,7 @@ def cmd_ask(args) -> int:
 def cmd_answer_eval(args) -> int:
     from . import answer_eval as ae
     from .answer import DEFAULT_MIN_EVIDENCE
+    from .evaluate import git_commit
 
     if args.recorded:
         if args.record:
@@ -575,13 +634,14 @@ def cmd_answer_eval(args) -> int:
         if not qs:
             print("no question to evaluate", file=sys.stderr)
             return 1
+        commit = git_commit()  # the code that runs: a commit made during the run is not it
         llm, pricing = _make_llm(args)
         r = _retriever(args)
         with ae.recording(args.record) if args.record else nullcontext() as add:
             records = ae.run_live(
                 qs, r, llm, _ask_config(args, pricing), _sink(args), generation_settings(args), add
             )
-        meta = {"source": f"live: {args.questions}"}
+        meta = {"source": f"live: {args.questions}", "git_commit": commit}
         if args.record:
             print(f"wrote {args.record}")
     report = ae.build_report(records, args.min_evidence, meta)
@@ -754,14 +814,20 @@ def main(argv: list[str] | None = None) -> int:
     ev_.add_argument("--modes", default="lexical,vector,hybrid")
     ev_.add_argument("--split", choices=list(qmod.SPLITS))
     ev_.add_argument("--out", type=Path, default=DEFAULT_RESULTS)
-    ev_.add_argument("--tag", default="")
+    ev_.add_argument("--tag", type=report_tag, default="")
     ev_.add_argument("--bootstrap", type=int, default=10000)
     ev_.add_argument("--upload-reports", action="store_true", help="also upload to the S3 emulator")
     retrieval_opts(ev_)
     ev_.set_defaults(func=cmd_eval)
 
     def llm_opts(sp):
-        sp.add_argument("--provider", choices=["stub", "openai-compat"], default="stub")
+        sp.add_argument(
+            "--provider",
+            choices=["stub", "openai-compat"],
+            default="stub",
+            help="stub (default): no model is called, the first passage is quoted; "
+            "openai-compat: ask the server at --base-url",
+        )
         sp.add_argument("--base-url", help="openai-compat: e.g. http://127.0.0.1:8080/v1")
         sp.add_argument("--model", help="openai-compat: model name sent in the request")
         sp.add_argument(
@@ -829,7 +895,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     ae_.add_argument("--record", type=Path, help="write the records of a live run here")
     ae_.add_argument("--out", type=Path, default=DEFAULT_RESULTS)
-    ae_.add_argument("--tag", default="")
+    ae_.add_argument("--tag", type=report_tag, default="")
     ae_.add_argument("--upload-reports", action="store_true", help="also upload to the S3 emulator")
     generation_opts(ae_)
     # None = not given: a replay then uses the gate stored in the records

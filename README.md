@@ -47,7 +47,7 @@ Answers from gpt-oss-20b (open weights), served through an OpenAI-compatible end
 | Answerable, withheld by the citation checker | 8 of 45 |
 | Unanswerable, correctly refused | 15 of 15 [0.80, 1.00] |
 
-The system never answered a question the corpus cannot answer, at the price of 16 answerable questions without an answer. The run was made with llama.cpp, MXFP4 weights, a 4-core ARM CPU and reasoning effort low; those settings are not recorded in the committed files, which name only the model, so the figures can be replayed but a fresh run would not be identical. Runs recorded from now on store their generation settings with the answers. The figures are those of the answers recorded on 2026-12-07, re-scored on 2026-12-24 with no model call, with a citation checker that now treats all hyphens and dashes as the same character (one quote was wrongly rejected before). Report: [evals/results/2026-12-24-024821-answers-test-gpt-oss-20b.md](evals/results/2026-12-24-024821-answers-test-gpt-oss-20b.md) (first scoring: [2026-12-07](evals/results/2026-12-07-202721-answers-test-gpt-oss-20b.md)); the raw answers replay with `ragbench answer-eval --recorded evals/recorded/test-gpt-oss-20b.jsonl`.
+The system never answered a question the corpus cannot answer, at the price of 16 answerable questions without an answer. The run was made with llama.cpp, MXFP4 weights, a 4-core ARM CPU and reasoning effort low; those settings are not recorded in the committed files, which name only the model, so the figures can be replayed but a fresh run would not be identical. Runs recorded from now on store their generation and retrieval settings with the answers. The figures are those of the answers recorded on 2026-12-07, re-scored on 2026-12-24 with no model call, with a citation checker that now treats all hyphens and dashes as the same character (one quote was wrongly rejected before). Report: [evals/results/2026-12-24-024821-answers-test-gpt-oss-20b.md](evals/results/2026-12-24-024821-answers-test-gpt-oss-20b.md) (first scoring: [2026-12-07](evals/results/2026-12-07-202721-answers-test-gpt-oss-20b.md)); the raw answers replay with `ragbench answer-eval --recorded evals/recorded/test-gpt-oss-20b.jsonl`.
 
 ### Example
 
@@ -72,7 +72,7 @@ A question the corpus cannot answer (`test-unans-01`, "Quel est le montant horai
 
 ## Quickstart
 
-Requirements: [uv](https://docs.astral.sh/uv/), Python 3.12 (`.python-version` makes uv pick it; the embedded Postgres, `pgserver`, has no wheel for 3.13 or newer), network access for the first run, and about 2 GB of disk (corpus, the 470 MB embedding model, and PyTorch for CPU). The first `-rerank` search downloads the reranker, another 470 MB. The embedded Postgres ships for x86_64 Linux, macOS and x86_64 Windows; on ARM Linux (Docker on Apple Silicon included) it is not installed, so set `DATABASE_URL`. The `embed` extra does not install on an Intel Mac (no PyTorch wheel), and needs macOS 14 or newer on Apple Silicon. Embedding the 14,657 passages on a CPU is the slow step and no timing is recorded here: split it with `--shard i/n`.
+Requirements: [uv](https://docs.astral.sh/uv/), Python 3.12 (`.python-version` makes uv pick it; the embedded Postgres, `pgserver`, has no wheel for 3.13 or newer), network access for the first run, and about 2 GB of disk (corpus, the 470 MB embedding model, and PyTorch for CPU). The first `-rerank` search downloads the reranker, another 470 MB. The embedded Postgres ships for x86_64 Linux, macOS and x86_64 Windows; on ARM Linux (Docker on Apple Silicon included) it is not installed, so set `DATABASE_URL`. The `embed` extra does not install on an Intel Mac (no PyTorch wheel), and needs macOS 14 or newer on Apple Silicon. The embedded Postgres may not start when the path of the data directory holds a space: move the clone, pass `--data`, or set `DATABASE_URL`. Embedding the 14,657 passages on a CPU is the slow step and no timing is recorded here: split it with `--shard i/n`.
 
 ```bash
 uv sync --extra embed --extra api --extra llm
@@ -84,9 +84,9 @@ uv run ragbench search "durée légale du travail" --mode hybrid
 uv run pytest                            # no corpus or model needed; embedded Postgres, or TEST_DATABASE_URL
 ```
 
-The embedded Postgres in `data/pgdata` stops when the last command using it exits normally, Ctrl+C included. A command ended by SIGTERM (`kill`) leaves it running.
+The embedded Postgres in `data/pgdata` stops when the last command using it exits normally, Ctrl+C included. A command that is killed (`kill`, or out of memory) leaves it running, and later commands no longer stop it: delete `data/pgdata/.handle_pids.json` while no `ragbench` command runs, and the next one stops it.
 
-Answers come from any OpenAI-compatible chat-completions server. Retrieval and generation are separate steps, so they can run on different machines (the example reads the 45 dev questions):
+Answers come from any OpenAI-compatible chat-completions server, chosen with `--provider openai-compat`; without it no model is called, an offline stub quotes the first passage it is given, and a line on stderr says so. Retrieval and generation are separate steps, so they can run on different machines (the example reads the 45 dev questions):
 
 ```bash
 uv run ragbench retrieve --questions evals/dev.jsonl --mode hybrid --out contexts.jsonl
@@ -109,7 +109,7 @@ The test set (`evals/questions.jsonl`) has 45 questions written from articles dr
 
 ## Development comparison
 
-The same ten modes were run on the development set (36 answerable questions) at the same commit. It is not a published result, so no score from it is quoted here; the report, stamped "NOT PUBLISHABLE", is [evals/results/2026-12-24-193000-dev.md](evals/results/2026-12-24-193000-dev.md). As on the test set, `hybrid-bm25` could not be told apart from `hybrid` on any metric, and the reranker improved `lexical` on recall@5 and MRR@10. Unlike on the test set, `vector` could not be told apart from `lexical`, and the reranker did not measurably improve `bm25`.
+The same ten modes were run on the development set (36 answerable questions) at the same commit. It is not a published result, so no score from it is quoted here; the report, stamped "NOT PUBLISHABLE", is [evals/results/2026-12-24-193000-dev.md](evals/results/2026-12-24-193000-dev.md). As on the test set, `hybrid-bm25` could not be told apart from `hybrid` on any metric, and the reranker improved `lexical` on recall@5 and MRR@10. Unlike on the test set, `vector` could not be told apart from `lexical`, and the reranker did not measurably improve `bm25`. Also unlike on the test set, most modes were not measurably ahead of `lexical` on recall@10, `hybrid-bm25` was ahead of `vector` on MRR@10, and `bm25` was not measurably behind `hybrid` or `hybrid-bm25`.
 
 ## Infrastructure
 
@@ -119,14 +119,16 @@ The commands below are for Linux. `install-tools.sh` puts Terraform in `~/.local
 
 ```bash
 scripts/install-tools.sh all && scripts/floci.sh up && scripts/infra-test.sh   # fmt, validate, apply, empty second plan
-AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration
+AWS_ENDPOINT_URL=http://127.0.0.1:4566 uv run pytest -m integration tests/integration
 ```
 
 ## Limits
 
 - The evidence gate's threshold (`--min-evidence`, 0.87) was read off the first 10 dev questions and is not calibrated. One of them (`dev010`) asks the same thing as one of the 15 unanswerable test questions (`test-unans-08`), so that correct refusal is not independent of the gate.
 - Passages are sized with an estimate of 4 characters per token. Some, mostly tables, are longer than the 512 tokens the embedding model reads: their end is missing from the vector (lexical search still indexes it). `ragbench embed` reports how many.
-- The citation checker verifies provenance (ids and quotes come from the retrieved passages), not that a quote supports the claim.
+- The citation checker verifies provenance (ids and quotes come from the retrieved passages), not that a quote supports the claim. An article id written in the answer only has to be one of the retrieved ones: no quote is required for it.
+- The model is given the article number, source and text of each passage, not the section titles or the date of the text it comes from, so it can take an old agreement or pay grid for the current one.
+- A question that only names an article by its number ("Que dit l'article L. 3121-27 du Code du travail ?") is poorly served by the default `hybrid` search, which can miss that article; `ragbench questions show "L. 3121-27"` prints it.
 - The test questions were drafted by an LLM from the target article, not written by users or lawyers; the review steps are described in [evals/README.md](evals/README.md) but are not reproducible from this repository. Extra expected articles on 8 Syntec questions may have been found with the lexical search that is being scored.
 - Answers come from one open-weight model in one run; a larger or hosted model was not tried.
 - The retrieval modes were compared on 45 questions, and the 180 paired intervals of the report (45 pairs of modes, 4 metrics) are not corrected for multiple comparisons. "Cannot be told apart" does not mean "equal".

@@ -27,6 +27,7 @@ NO_EMBEDDER_MESSAGE = (
     "this deployment has no embedding model: only mode=lexical and mode=bm25 are available"
 )
 NO_RERANKER_MESSAGE = "this deployment has no reranker: the *-rerank modes are not available"
+NO_INDEX_MESSAGE = "no `passages` table here: run `ragbench index`"
 LLM_FAILED_MESSAGE = "the model server failed to answer"
 
 
@@ -55,12 +56,18 @@ def create_app(
         detail = f"database unavailable: {type(exc).__name__}"
         return JSONResponse({"detail": detail}, status_code=503)
 
+    @app.exception_handler(psycopg.errors.UndefinedTable)
+    def no_index(request, exc):
+        return JSONResponse({"detail": NO_INDEX_MESSAGE}, status_code=503)
+
     @app.get("/healthz")
     def healthz():
         try:
             with lock:
                 reconnect_if_lost()
                 (n,) = retriever.conn.execute("SELECT count(*) FROM passages").fetchone()
+        except psycopg.errors.UndefinedTable as e:
+            raise HTTPException(status_code=503, detail=NO_INDEX_MESSAGE) from e
         except Exception as e:
             raise HTTPException(
                 status_code=503, detail=f"database unavailable: {type(e).__name__}"
@@ -114,6 +121,7 @@ def create_app(
     @app.post("/ask")
     def ask_route(body: AskRequest):
         try:
+            # the spending cap relies on this lock: it is checked before the call, charged after
             with lock:
                 reconnect_if_lost()
                 a = ask(body.question, retriever, llm, cfg, sink)

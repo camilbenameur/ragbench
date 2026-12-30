@@ -48,9 +48,29 @@ def provider(monkeypatch):
     return FakeProvider
 
 
-def test_stub_provider_needs_no_flag():
-    model, pricing = cli._make_llm(args(provider="stub"))
+def test_stub_provider_needs_no_flag_and_says_that_no_model_is_called(capsys):
+    model, pricing = cli._make_llm(args(provider="stub", base_url=None, model=None))
     assert model.name == "stub" and pricing.input_per_mtok == 0
+    out, err = capsys.readouterr()
+    assert "offline stub" in err and out == ""
+
+
+@pytest.mark.parametrize(
+    "flag, over",
+    [
+        ("--base-url", {"base_url": "http://127.0.0.1:1/v1"}),
+        ("--model", {"model": "m"}),
+        ("--extra-body", {"extra_body": "{}"}),
+        ("--price-in", {"price_in": 1.0}),
+        ("--price-out", {"price_out": 1.0}),
+        ("--max-usd", {"max_usd": 0.0}),
+        ("--accept-paid-calls", {"accept_paid_calls": True}),
+        ("--key-from-secrets-manager", {"key_from_secrets_manager": True}),
+    ],
+)
+def test_the_stub_refuses_the_options_of_a_model_server(flag, over):
+    with pytest.raises(SystemExit, match=f"{flag} given without --provider openai-compat"):
+        cli._make_llm(args(**{"provider": "stub", "base_url": None, "model": None, **over}))
 
 
 @pytest.mark.parametrize("over", [{"base_url": None}, {"model": None}])
@@ -71,6 +91,24 @@ def test_paid_prices_need_the_opt_in_and_a_cap(over, provider):
     with pytest.raises(SystemExit, match="--accept-paid-calls"):
         cli._make_llm(args(**over))
     assert provider.calls == 0
+
+
+PAID_FLAGS = [
+    "--provider", "openai-compat", "--base-url", "http://127.0.0.1:1/v1", "--model", "m",
+    "--price-in", "1000", "--price-out", "2000", "--max-usd", "10", "--accept-paid-calls",
+]  # fmt: skip
+PAID_COST = (10 * 1000 + 10 * 2000) / 1e6  # what `FakeProvider` reports: 10 tokens each way
+
+
+def test_answer_records_the_cost_of_a_paid_call(tmp_path, provider):
+    out = answered(tmp_path, [context(evidence=0.95)], *PAID_FLAGS)
+    assert json.loads(out.read_text())["cost_usd_est"] == pytest.approx(PAID_COST)
+
+
+def test_ask_reports_the_cost_of_a_paid_call(on_test_db, provider, capsys):
+    run, _, _ = on_test_db
+    assert run("ask", *PAID_FLAGS, "--min-evidence", -1, "durée légale du travail") == 0
+    assert json.loads(capsys.readouterr().out)["cost_usd_est"] == pytest.approx(PAID_COST)
 
 
 def test_a_cap_without_any_price_is_refused(provider):
@@ -113,6 +151,30 @@ def test_a_free_local_model_has_no_cap(provider):
     model, pricing = cli._make_llm(args())
     model.complete("system", "user", 100)
     assert provider.calls == 1 and pricing.output_per_mtok == 0
+
+
+def test_a_key_that_cannot_be_sent_stops_the_command_without_printing_it(monkeypatch):
+    pytest.importorskip("httpx")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-S3cr\net")
+    with pytest.raises(SystemExit, match="API key") as e:
+        cli._make_llm(args())
+    assert "S3cr" not in str(e.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "localhost:8080/v1",
+        "bench:S3cretPass@proxy.example/v1",
+        "http:/bench:S3cretPass@proxy.example/v1",
+        "http://bench:S3cretPass#1@proxy.example/v1",
+        "http://:8080/v1",
+    ],
+)
+def test_a_base_url_that_cannot_be_called_is_refused_without_repeating_it(url, provider):
+    with pytest.raises(SystemExit, match="--base-url must be an http") as e:
+        cli._make_llm(args(base_url=url))
+    assert "S3cret" not in str(e.value)
 
 
 def test_extra_body_must_be_a_json_object(provider):
@@ -257,6 +319,13 @@ def test_retrieve_command_honours_mode_and_passages(on_test_db, indexed_conn):
         hits = r.search(line["question"], mode, 2)
         assert record["mode"] == mode
         assert [p["article_id"] for p in record["passages"]] == [h.article_id for h in hits]
+
+
+def test_retrieve_command_sends_only_the_questions_of_the_asked_split(on_test_db):
+    run, questions, tmp = on_test_db
+    out = tmp / "contexts.jsonl"
+    assert run("retrieve", "--questions", questions, "--split", "dev", "--out", out) == 0
+    assert [json.loads(line)["id"] for line in out.read_text().splitlines()] == ["d1"]
 
 
 def test_ask_command_applies_the_gate_it_is_given(on_test_db, capsys):
@@ -419,12 +488,12 @@ def test_only_the_models_that_the_modes_need_are_loaded(monkeypatch, modes, embe
 
     monkeypatch.setattr(db, "connect", lambda data: None)
     a = argparse.Namespace(
-        data=None, fake_embedder=True, threads=None, rrf_k=60, bm25_k1=1.5, bm25_b=0.5,
+        data=None, fake_embedder=True, threads=None, rrf_k=17, bm25_k1=1.5, bm25_b=0.5,
         candidates=50, rerank_depth=7,
     )  # fmt: skip
     r = cli._retriever(a, modes)
     assert (r.embedder is not None, r.reranker is not None) == (embedder, reranker)
-    assert (r.bm25_k1, r.bm25_b, r.candidates, r.rerank_depth) == (1.5, 0.5, 50, 7)
+    assert (r.rrf_k, r.bm25_k1, r.bm25_b, r.candidates, r.rerank_depth) == (17, 1.5, 0.5, 50, 7)
 
 
 def test_an_unknown_mode_is_refused_before_any_model_is_loaded():
@@ -496,6 +565,18 @@ def test_a_depth_or_a_candidate_count_below_one_is_refused(argv, capsys):
     with pytest.raises(SystemExit) as e:
         cli.main(argv)
     assert e.value.code == 2 and "must be at least 1" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["eval", "answer-eval"])
+@pytest.mark.parametrize("tag", ["openai/gpt-oss-20b", "openai\\gpt"])
+def test_a_tag_that_cannot_be_in_a_file_name_is_refused_before_any_work(
+    command, tag, monkeypatch, capsys
+):
+    monkeypatch.setattr(cli, "_retriever", lambda *a: pytest.fail("work started"))
+    monkeypatch.setattr(cli, "_make_llm", lambda a: pytest.fail("work started"))
+    with pytest.raises(SystemExit) as e:
+        cli.main([command, "--tag", tag])
+    assert e.value.code == 2 and "without / or" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -582,3 +663,95 @@ def test_index_bm25_only_without_passages_says_to_index_first(
     finally:
         indexed_conn.execute("RESET search_path")
         indexed_conn.execute("DROP SCHEMA no_index")
+
+
+@pytest.mark.parametrize(
+    "mode, own",
+    [("hybrid", {}), ("bm25-rerank", {"bm25_k1": 1.5, "bm25_b": 0.5, "rerank_depth": 2,
+                                      "reranker": "overlap-test-reranker",
+                                      "reranker_revision": None})],
+)  # fmt: skip
+def test_answers_keep_the_retrieval_settings_that_chose_their_passages(
+    on_test_db, indexed_conn, capsys, mode, own
+):
+    from ragbench import db
+
+    run, questions, tmp = on_test_db
+    contexts = tmp / "contexts.jsonl"
+    options = ["--mode", mode, "--candidates", 4, "--rrf-k", 7, "--out", contexts]
+    if own:
+        options += ["--bm25-k1", 1.5, "--bm25-b", 0.5, "--rerank-depth", 2]
+    assert run("retrieve", "--questions", questions, *options) == 0
+    used = {"mode": mode, "candidates": 4, "rrf_k": 7, **own}
+    used["index"] = db.index_provenance(indexed_conn)
+    records = answered(tmp, [json.loads(line) for line in contexts.read_text().splitlines()])
+    assert [json.loads(line)["retrieval"] for line in records.read_text().splitlines()] == [
+        used
+    ] * 2
+    capsys.readouterr()
+    rc, report = replay(tmp, records)
+    assert rc == 0 and report["retrieval"] == [used]
+    assert f"- retrieval settings: {json.dumps(used, sort_keys=True)}" in capsys.readouterr().out
+
+
+def test_a_live_answer_eval_records_its_retrieval_settings(on_test_db):
+    run, questions, tmp = on_test_db
+    record, out = tmp / "run.jsonl", tmp / "reports"
+    options = ["--candidates", 3, "--rrf-k", 1, "--record", record, "--out", out]
+    assert run("answer-eval", "--questions", questions, *options) == 0
+    kept = [json.loads(line)["retrieval"] for line in record.read_text().splitlines()]
+    assert [(k["mode"], k["candidates"], k["rrf_k"]) for k in kept] == [("hybrid", 3, 1)] * 2
+    assert json.loads(next(out.glob("*.json")).read_text())["retrieval"] == kept[:1]
+
+
+def test_records_without_retrieval_settings_replay_without_the_line(tmp_path, capsys):
+    records = answered(tmp_path, [context()])
+    capsys.readouterr()
+    rc, report = replay(tmp_path, records)
+    assert rc == 0 and "retrieval" not in report
+    assert "retrieval settings" not in capsys.readouterr().out
+
+
+@pytest.fixture
+def numbered(indexed_conn):
+    """A temporary table that hides `passages`, holding one article per number."""
+    numbers = ["7.3", "73", "5.7", "57", "12.3", "2.", "L. 3121-27", "R*1422-1"]
+    indexed_conn.execute(
+        "CREATE TEMP TABLE passages (article_id text, source text, display_num text)"
+    )
+    try:
+        for n in numbers:
+            indexed_conn.execute("INSERT INTO passages VALUES (%s, 'x', %s)", (f"id {n}", n))
+        yield indexed_conn
+    finally:
+        indexed_conn.execute("DROP TABLE pg_temp.passages")
+
+
+@pytest.mark.parametrize(
+    "ref, found",
+    [
+        ("7.3", ["7.3"]),
+        ("73", ["73"]),
+        ("57", ["57"]),
+        ("1.23", []),  # does not exist; without its dot it reads as 12.3
+        ("2", ["2."]),
+        ("L. 3121-27", ["L. 3121-27"]),
+        ("L.3121-27", ["L. 3121-27"]),
+        ("l3121-27", ["L. 3121-27"]),
+        ("L. 3121-27.", ["L. 3121-27"]),
+        ("r*1422-1", ["R*1422-1"]),
+        ("R.*1422-1", ["R*1422-1"]),
+        ("id 73", ["73"]),
+    ],
+)
+def test_a_citation_number_keeps_its_dots(numbered, ref, found):
+    assert [r[2] for r in cli._resolve(numbered, ref)] == found
+
+
+def test_more_candidates_than_pgvector_takes_are_refused_for_vector_modes_only(on_test_db, capsys):
+    run, _, _ = on_test_db
+    with pytest.raises(SystemExit, match="--candidates 1001: a vector search takes at most 1000"):
+        run("search", "--mode", "hybrid", "--candidates", 1001, "préavis")
+    assert run("search", "--mode", "hybrid", "--candidates", 1000, "préavis") == 0
+    assert run("search", "--mode", "lexical", "--candidates", 2000, "préavis") == 0
+    assert "A3" in capsys.readouterr().out

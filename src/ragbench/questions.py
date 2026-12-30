@@ -92,17 +92,19 @@ def validate(q: dict, known_ids: set[str] | None = None) -> Question:
 def load(path: Path, known_ids: set[str] | None = None) -> list[Question]:
     out: list[Question] = []
     seen: set[str] = set()
-    for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), start=1):
-        if not line.strip():
-            continue
-        try:
-            q = validate(json.loads(line), known_ids)
-        except (json.JSONDecodeError, QuestionError) as e:
-            raise QuestionError(f"{path}:{n}: {e}") from e
-        if q.id in seen:
-            raise QuestionError(f"{path}:{n}: duplicate id {q.id!r}")
-        seen.add(q.id)
-        out.append(q)
+    # line by line: `splitlines` also cuts at U+2028, U+2029 and U+0085, which JSON leaves as is
+    with Path(path).open(encoding="utf-8") as f:
+        for n, line in enumerate(f, start=1):
+            if not line.strip():
+                continue
+            try:
+                q = validate(json.loads(line), known_ids)
+            except (json.JSONDecodeError, QuestionError) as e:
+                raise QuestionError(f"{path}:{n}: {e}") from e
+            if q.id in seen:
+                raise QuestionError(f"{path}:{n}: duplicate id {q.id!r}")
+            seen.add(q.id)
+            out.append(q)
     return out
 
 
