@@ -42,9 +42,11 @@ def test_the_corpus_is_read_whatever_the_locale_encoding_is():
     assert r.returncode == 0, r.stderr[-500:]
 
 
-def test_every_text_file_in_the_package_names_its_encoding():
+def test_every_text_file_in_the_package_and_the_scripts_names_its_encoding():
     missing = []
-    for path in sorted((ROOT / "src" / "ragbench").glob("*.py")):
+    for path in sorted(
+        [*(ROOT / "src" / "ragbench").glob("*.py"), *(ROOT / "scripts").glob("*.py")]
+    ):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.Call):
                 continue

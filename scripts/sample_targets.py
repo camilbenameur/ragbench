@@ -4,7 +4,11 @@ Each answerable test question is written from one target article drawn here. A t
 self-contained question (a bare cross-reference, a transitional clause) is replaced by the next reserve of its
 stratum, and the replacement is recorded in the question's notes.
 
-    uv run python scripts/sample_targets.py > evals/targets.json
+evals/targets.json was drawn from the articles as parsed by version 0.1.0: the current parser gives another
+sample, so do not write it over that file. To check the file, in a separate clone at the tag `v0.1.0`, after
+`ragbench fetch` and `ragbench parse`:
+
+    uv run python scripts/sample_targets.py | diff - evals/targets.json
 """
 
 import json
@@ -27,7 +31,11 @@ STYLES = {
 
 
 def main(path: str = "data/processed/articles.jsonl") -> None:
-    articles = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
+    articles = [
+        json.loads(line)
+        for line in Path(path).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
     usable = [a for a in articles if 250 <= len(a["text"]) <= 3500]
     rng = random.Random(SEED)
     out = []
