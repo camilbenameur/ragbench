@@ -287,6 +287,28 @@ def test_the_guard_refuses_a_cap_or_a_price_that_cannot_cap(cap, price):
         CostGuard(cap, Pricing(price, 1.0))
 
 
+@pytest.mark.parametrize("key", ["sk-A\r", "sk-A\r\n", "sk-A ", "\nsk-A"])
+def test_a_key_is_sent_without_the_line_ending_it_came_with(key, monkeypatch):
+    import httpx
+
+    monkeypatch.setenv("MY_KEY", key)
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers["authorization"])
+        return httpx.Response(200, json=_reply("x"))
+
+    _llm(handler, api_key_env="MY_KEY").complete("s", "u", 5)
+    assert seen == ["Bearer sk-A"]
+
+
+@pytest.mark.parametrize("key", ["sk-S3cr\net", "sk-S3cr\x00et", "sk-S3cr\u00e9t"])
+def test_a_key_that_no_header_can_carry_is_refused_without_quoting_it(key):
+    with pytest.raises(ValueError, match="API key") as e:
+        _llm(None, api_key=key)
+    assert "S3cr" not in str(e.value)
+
+
 def test_error_messages_do_not_carry_the_password_of_the_url():
     import httpx
 

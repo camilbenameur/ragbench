@@ -79,6 +79,9 @@ The recorded answers were not generated again.
 - `serve` no longer writes the query string of `/search` (the question) to the access log unless
   `--log-text` is set.
 - The `aws` commands ignore `HTTP_PROXY` for the loopback emulator.
+- An API key is sent without the spaces or line ending around it, and one that holds a line break,
+  a control character or a non-ASCII character is refused at start-up. httpx used to refuse such a
+  header with a message that quoted the key, in the server log and in the CLI traceback.
 
 ## [0.1.0]
 

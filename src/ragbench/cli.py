@@ -364,14 +364,17 @@ def _make_llm(args):
         from . import aws
 
         key = aws.get_llm_key(aws.AwsConfig.from_env())
-    inner = OpenAICompatLLM(
-        args.base_url,
-        args.model,
-        api_key_env=args.api_key_env,
-        api_key=key,
-        timeout=args.timeout,
-        extra_body=extra,
-    )
+    try:
+        inner = OpenAICompatLLM(
+            args.base_url,
+            args.model,
+            api_key_env=args.api_key_env,
+            api_key=key,
+            timeout=args.timeout,
+            extra_body=extra,
+        )
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
     cap = args.max_usd if args.max_usd is not None else float("inf")
     return GuardedLLM(inner, CostGuard(cap, pricing)), pricing
 

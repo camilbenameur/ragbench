@@ -251,7 +251,14 @@ class OpenAICompatLLM:
         self.public_url = public_url(base_url).rstrip("/") + "/chat/completions"
         self.model = model
         self.extra_body = dict(extra_body or {})
-        self.api_key = api_key or os.environ.get(api_key_env) or None
+        # A key read from a file or a secret often keeps its line ending. httpx refuses such a
+        # header with a message that quotes it whole, so no key it would refuse may reach it.
+        key = (api_key or os.environ.get(api_key_env) or "").strip()
+        if not (key.isascii() and key.isprintable()):
+            raise ValueError(
+                "the API key holds a line break, a control character or a non-ASCII character"
+            )
+        self.api_key = key or None
         self.name = f"openai-compat:{model}"
 
     def output_limit(self, max_tokens: int) -> int | None:

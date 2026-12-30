@@ -115,6 +115,14 @@ def test_a_free_local_model_has_no_cap(provider):
     assert provider.calls == 1 and pricing.output_per_mtok == 0
 
 
+def test_a_key_that_cannot_be_sent_stops_the_command_without_printing_it(monkeypatch):
+    pytest.importorskip("httpx")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-S3cr\net")
+    with pytest.raises(SystemExit, match="API key") as e:
+        cli._make_llm(args())
+    assert "S3cr" not in str(e.value)
+
+
 def test_extra_body_must_be_a_json_object(provider):
     for bad in ("{not json", "[1, 2]"):
         with pytest.raises(SystemExit, match="--extra-body"):
