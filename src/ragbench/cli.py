@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 import statistics
 import sys
 import time
@@ -183,11 +184,16 @@ def cmd_search(args) -> int:
 
 
 def _resolve(conn, ref: str) -> list[tuple]:
-    """Article id or citation number ('L. 3121-27', 'l3121-27') -> matching (id, source, num)."""
-    norm = "".join(ref.split()).replace(".", "").lower()
+    """Article id or citation number ('L. 3121-27', 'l3121-27') -> matching (id, source, num).
+
+    Spaces, case and a final dot do not count, nor the dot after the L, R or D of the Code. Every
+    other dot does: in the Syntec agreement, 7.3 and 73 are two articles.
+    """
+    norm = re.sub(r"^([lrd])\.", r"\1", "".join(ref.split()).lower()).rstrip(".")
+    number = r"rtrim(regexp_replace(lower(replace(display_num, ' ', '')), '^([lrd])\.', '\1'), '.')"
     return conn.execute(
         "SELECT DISTINCT article_id, source, display_num FROM passages "
-        "WHERE article_id = %s OR lower(translate(display_num, ' .', '')) = %s ORDER BY 1",
+        f"WHERE article_id = %s OR {number} = %s ORDER BY 1",
         (ref, norm),
     ).fetchall()
 

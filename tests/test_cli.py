@@ -629,3 +629,39 @@ def test_records_without_retrieval_settings_replay_without_the_line(tmp_path, ca
     rc, report = replay(tmp_path, records)
     assert rc == 0 and "retrieval" not in report
     assert "retrieval settings" not in capsys.readouterr().out
+
+
+@pytest.fixture
+def numbered(indexed_conn):
+    """A temporary table that hides `passages`, holding one article per number."""
+    numbers = ["7.3", "73", "5.7", "57", "12.3", "2.", "L. 3121-27", "R*1422-1"]
+    indexed_conn.execute(
+        "CREATE TEMP TABLE passages (article_id text, source text, display_num text)"
+    )
+    try:
+        for n in numbers:
+            indexed_conn.execute("INSERT INTO passages VALUES (%s, 'x', %s)", (f"id {n}", n))
+        yield indexed_conn
+    finally:
+        indexed_conn.execute("DROP TABLE pg_temp.passages")
+
+
+@pytest.mark.parametrize(
+    "ref, found",
+    [
+        ("7.3", ["7.3"]),
+        ("73", ["73"]),
+        ("57", ["57"]),
+        ("1.23", []),  # does not exist; without its dot it reads as 12.3
+        ("2", ["2."]),
+        ("L. 3121-27", ["L. 3121-27"]),
+        ("L.3121-27", ["L. 3121-27"]),
+        ("l3121-27", ["L. 3121-27"]),
+        ("L. 3121-27.", ["L. 3121-27"]),
+        ("r*1422-1", ["R*1422-1"]),
+        ("R.*1422-1", ["R*1422-1"]),
+        ("id 73", ["73"]),
+    ],
+)
+def test_a_citation_number_keeps_its_dots(numbered, ref, found):
+    assert [r[2] for r in cli._resolve(numbered, ref)] == found
