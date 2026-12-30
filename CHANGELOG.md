@@ -74,6 +74,8 @@ The recorded answers were not generated again.
 - Reports write `null` instead of `NaN`, and the retrieval report records the PostgreSQL and
   pgvector versions.
 - `questions add` no longer breaks a file that has no final newline, nor reuses an id.
+- `eval` and `answer-eval` refuse a `--tag` with a slash or a backslash before they start, instead
+  of failing when they write the report, after every question has run.
 - The package and the API report version 0.1.0, and the Docker image installs the `llm` extra.
 
 ### Security

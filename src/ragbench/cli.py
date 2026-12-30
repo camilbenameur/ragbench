@@ -34,6 +34,13 @@ def positive_int(text: str) -> int:
     return n
 
 
+def report_tag(text: str) -> str:
+    """A `--tag` ends the name of the report files: refused before the run, not at the write."""
+    if "/" in text or "\\" in text:
+        raise argparse.ArgumentTypeError(f"is part of a file name, without / or \\: got {text!r}")
+    return text
+
+
 def corpus_stats(articles, passages) -> dict:
     tokens = sorted(p.n_tokens for p in passages)
     by_source = Counter(a.source for a in articles)
@@ -777,7 +784,7 @@ def main(argv: list[str] | None = None) -> int:
     ev_.add_argument("--modes", default="lexical,vector,hybrid")
     ev_.add_argument("--split", choices=list(qmod.SPLITS))
     ev_.add_argument("--out", type=Path, default=DEFAULT_RESULTS)
-    ev_.add_argument("--tag", default="")
+    ev_.add_argument("--tag", type=report_tag, default="")
     ev_.add_argument("--bootstrap", type=int, default=10000)
     ev_.add_argument("--upload-reports", action="store_true", help="also upload to the S3 emulator")
     retrieval_opts(ev_)
@@ -858,7 +865,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     ae_.add_argument("--record", type=Path, help="write the records of a live run here")
     ae_.add_argument("--out", type=Path, default=DEFAULT_RESULTS)
-    ae_.add_argument("--tag", default="")
+    ae_.add_argument("--tag", type=report_tag, default="")
     ae_.add_argument("--upload-reports", action="store_true", help="also upload to the S3 emulator")
     generation_opts(ae_)
     # None = not given: a replay then uses the gate stored in the records

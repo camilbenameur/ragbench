@@ -526,6 +526,18 @@ def test_a_depth_or_a_candidate_count_below_one_is_refused(argv, capsys):
     assert e.value.code == 2 and "must be at least 1" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("command", ["eval", "answer-eval"])
+@pytest.mark.parametrize("tag", ["openai/gpt-oss-20b", "openai\\gpt"])
+def test_a_tag_that_cannot_be_in_a_file_name_is_refused_before_any_work(
+    command, tag, monkeypatch, capsys
+):
+    monkeypatch.setattr(cli, "_retriever", lambda *a: pytest.fail("work started"))
+    monkeypatch.setattr(cli, "_make_llm", lambda a: pytest.fail("work started"))
+    with pytest.raises(SystemExit) as e:
+        cli.main([command, "--tag", tag])
+    assert e.value.code == 2 and "without / or" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     "argv",
     [
