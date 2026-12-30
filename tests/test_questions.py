@@ -84,3 +84,11 @@ def test_next_id_does_not_reuse_an_id_after_a_line_was_removed(tmp_path):
     f.write_text("".join(json.dumps(good(id=i)) + "\n" for i in ("q001", "q003", "test-x-09")))
     assert qm.next_id(f) == "q004"
     assert qm.next_id(f, "dev") == "dev001"
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\u0085"])
+def test_a_question_holding_a_unicode_line_separator_reads_back(separator, tmp_path):
+    path = tmp_path / "q.jsonl"
+    text = f"Quelle durée{separator}légale ?"
+    qm.append(path, qm.Question("q001", text, ["A"], True, "human", "test"))
+    assert [q.question for q in qm.load(path)] == [text]

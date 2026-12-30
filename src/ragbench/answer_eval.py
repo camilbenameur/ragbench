@@ -224,11 +224,9 @@ def write_records(records: list[dict], path: Path) -> None:
 
 
 def read_records(path: Path) -> list[dict]:
-    return [
-        json.loads(line)
-        for line in Path(path).read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    # line by line: `splitlines` also cuts at U+2028, U+2029 and U+0085, which JSON leaves as is
+    with Path(path).open(encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
 
 
 def write_report(report: dict, out_dir: Path, tag: str = "") -> tuple[Path, Path]:

@@ -147,6 +147,14 @@ def test_records_round_trip(tmp_path):
     assert ae.read_records(p) == records
 
 
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\u0085"])
+def test_a_record_holding_a_unicode_line_separator_reads_back(separator, tmp_path):
+    records = [rec("a1", True, ["A"], f"avant{separator}après")]
+    p = tmp_path / "x.jsonl"
+    ae.write_records(records, p)
+    assert ae.read_records(p) == records
+
+
 def test_replay_at_a_lower_threshold_than_recorded_is_refused_not_silently_scored():
     rec = {
         "id": "q1",

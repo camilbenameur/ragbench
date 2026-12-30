@@ -71,6 +71,7 @@ The recorded answers were not generated again.
   instead of a 500 or "database unavailable".
 - A `malformed_output` answer that the server cut at the token limit says so in its problems, and
   names the option that raises the limit.
+- A recording or a question file that holds U+2028, U+2029 or U+0085 is read back.
 - The spending cap counts a call at its worst case when it may have been billed and no usage is
   known, counts each retried server error, and uses the output limit that `--extra-body` sets.
 - Token counts of zero for the prompt, or below zero, count as no usage: a priced call is then
