@@ -1,5 +1,6 @@
 import json
 import threading
+import time
 import tomllib
 from pathlib import Path
 
@@ -14,7 +15,16 @@ from ragbench import api, cli, db
 from ragbench.answer import AskConfig
 from ragbench.api import create_app
 from ragbench.embed import HashEmbedder
-from ragbench.llm import BudgetExceeded, OpenAICompatLLM, StubLLM
+from ragbench.llm import (
+    BudgetExceeded,
+    CostGuard,
+    GuardedLLM,
+    LLMResult,
+    OpenAICompatLLM,
+    Pricing,
+    StubLLM,
+    Usage,
+)
 from ragbench.obslog import StructuredLog
 from ragbench.rerank import OverlapReranker
 from ragbench.retrieve import Retriever
@@ -126,6 +136,23 @@ def test_a_deployment_without_a_reranker_answers_503_to_the_rerank_modes(indexed
         assert r.status_code == 503 and "no reranker" in r.json()["detail"]
 
 
+def test_before_the_index_is_built_the_api_answers_503_and_says_what_to_run(fresh_db):
+    conn = db.connect(Path("unused"), url=fresh_db)
+    try:
+        client = TestClient(create_app(Retriever(conn, HashEmbedder()), StubLLM()))
+        replies = [
+            client.get("/search", params={"q": "durée légale", "mode": mode})
+            for mode in ("lexical", "vector", "hybrid", "bm25")
+        ]
+        replies.append(client.post("/ask", json={"question": "Quelle est la durée légale ?"}))
+        replies.append(client.get("/healthz"))
+        for r in replies:
+            assert r.status_code == 503
+            assert r.json() == {"detail": "no `passages` table here: run `ragbench index`"}
+    finally:
+        conn.close()
+
+
 def test_ask_answers_429_when_the_spending_cap_is_reached(indexed_conn):
     class OverBudget:
         name = "over-budget"
@@ -138,6 +165,37 @@ def test_ask_answers_429_when_the_spending_cap_is_reached(indexed_conn):
     )
     r = TestClient(app).post("/ask", json={"question": "durée légale du travail"})
     assert r.status_code == 429 and "cap" in r.json()["detail"]
+
+
+def test_concurrent_asks_cannot_overspend_the_cap(indexed_conn):
+    class Slow:
+        name = "slow"
+
+        def complete(self, system, user, max_tokens):
+            time.sleep(0.5)  # long enough for the other requests to arrive
+            return LLMResult("{}", Usage(1, max_tokens), self.name)
+
+    # output tokens only are priced, so a call costs 0.7 USD: one fits under 1.0, two do not
+    guard = CostGuard(1.0, Pricing(0.0, 1000.0))
+    app = create_app(
+        Retriever(indexed_conn, HashEmbedder()),
+        GuardedLLM(Slow(), guard),
+        AskConfig(min_evidence=-1.0, max_tokens=700),
+    )
+    client = TestClient(app)
+    codes: list[int] = []
+
+    def post():
+        r = client.post("/ask", json={"question": "durée légale du travail"})
+        codes.append(r.status_code)
+
+    threads = [threading.Thread(target=post) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(codes) == [200, 429, 429, 429]
+    assert guard.spent == pytest.approx(0.7)
 
 
 def _connector(conn):

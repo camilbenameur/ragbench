@@ -86,7 +86,7 @@ uv run pytest                            # no corpus or model needed; embedded P
 
 The embedded Postgres in `data/pgdata` stops when the last command using it exits normally, Ctrl+C included. A command ended by SIGTERM (`kill`) leaves it running.
 
-Answers come from any OpenAI-compatible chat-completions server. Retrieval and generation are separate steps, so they can run on different machines (the example reads the 45 dev questions):
+Answers come from any OpenAI-compatible chat-completions server, chosen with `--provider openai-compat`; without it no model is called, an offline stub quotes the first passage it is given, and a line on stderr says so. Retrieval and generation are separate steps, so they can run on different machines (the example reads the 45 dev questions):
 
 ```bash
 uv run ragbench retrieve --questions evals/dev.jsonl --mode hybrid --out contexts.jsonl

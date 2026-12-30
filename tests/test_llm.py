@@ -153,6 +153,22 @@ def test_empty_content_with_reasoning_is_an_empty_answer_not_a_crash():
     assert llm.complete("s", "u", 5).text == ""
 
 
+@pytest.mark.parametrize("finish_reason", ["length", "stop"])
+def test_an_answer_cut_at_the_token_limit_says_so(finish_reason):
+    import httpx
+
+    from ragbench.answer import AskConfig, answer_from_context
+    from ragbench.obslog import RequestLog
+
+    body = _reply("", reasoning_content="thinking...")
+    body["choices"][0]["finish_reason"] = finish_reason
+    llm = _llm(lambda r: httpx.Response(200, json=body))
+    passages = [{"article_id": "A", "source": "s", "text": "Le texte."}]
+    a = answer_from_context("Question ?", passages, 1.0, llm, AskConfig(), RequestLog(None, "ask"))
+    assert a.status == "malformed_output"
+    assert any("max_tokens" in p for p in a.problems) is (finish_reason == "length")
+
+
 def test_http_error_and_bad_shape_raise_runtime_error():
     import httpx
 
@@ -287,6 +303,28 @@ def test_the_guard_refuses_a_cap_or_a_price_that_cannot_cap(cap, price):
         CostGuard(cap, Pricing(price, 1.0))
 
 
+@pytest.mark.parametrize("key", ["sk-A\r", "sk-A\r\n", "sk-A ", "\nsk-A"])
+def test_a_key_is_sent_without_the_line_ending_it_came_with(key, monkeypatch):
+    import httpx
+
+    monkeypatch.setenv("MY_KEY", key)
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers["authorization"])
+        return httpx.Response(200, json=_reply("x"))
+
+    _llm(handler, api_key_env="MY_KEY").complete("s", "u", 5)
+    assert seen == ["Bearer sk-A"]
+
+
+@pytest.mark.parametrize("key", ["sk-S3cr\net", "sk-S3cr\x00et", "sk-S3cr\u00e9t"])
+def test_a_key_that_no_header_can_carry_is_refused_without_quoting_it(key):
+    with pytest.raises(ValueError, match="API key") as e:
+        _llm(None, api_key=key)
+    assert "S3cr" not in str(e.value)
+
+
 def test_error_messages_do_not_carry_the_password_of_the_url():
     import httpx
 
@@ -333,7 +371,17 @@ def test_a_call_that_may_have_been_billed_is_charged_the_worst_case(failure):
     assert g.guard.spent == pytest.approx(WORST_OF_HELLO)
 
 
-@pytest.mark.parametrize("usage", [None, {}, {"prompt_tokens": 12}])
+@pytest.mark.parametrize(
+    "usage",
+    [
+        None,
+        {},
+        {"prompt_tokens": 12},
+        {"prompt_tokens": 0, "completion_tokens": 0},
+        {"prompt_tokens": -500, "completion_tokens": 5},
+        {"prompt_tokens": 12, "completion_tokens": -500},
+    ],
+)
 def test_an_answer_without_usage_is_charged_the_worst_case(usage):
     import httpx
 

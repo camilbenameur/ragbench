@@ -79,6 +79,18 @@ def test_id_written_in_the_answer_text_must_be_retrieved():
     assert len(probs) == 1 and "LEGIARTI123456789012" in probs[0]
 
 
+@pytest.mark.parametrize("written", ["LEGIARTI00000000001", "LEGIARTI0000000000001"])
+def test_an_id_with_a_digit_missing_or_extra_is_not_a_retrieved_id(written):
+    parsed = Parsed(
+        False,
+        f"Voir [{written}].",
+        [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}],
+    )
+    assert verify_citations(parsed, P) == [
+        f"answer text mentions {written}, which was not retrieved"
+    ]
+
+
 @pytest.mark.parametrize(
     "written",
     ["L. 9999\u201199", "l. 9999-99", "L. 3121-27 et 9999-99", "L. 3121-27, 9999\u201099"],
@@ -113,6 +125,19 @@ def test_malformed_outputs(raw):
 def test_parse_tolerates_text_around_the_json():
     out = parse_output('Voici:\n{"refusal": true, "answer": null, "citations": []}\n')
     assert out.refusal is True
+
+
+def test_a_citation_keeps_only_the_keys_that_are_checked():
+    citation = {"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}
+    raw = json.dumps(
+        {
+            "refusal": False,
+            "answer": "35 heures.",
+            "citations": [{**citation, "article": "L. 9999-1", "url": "https://made.up"}],
+        }
+    )
+    status, parsed, _ = answer.decide(raw, P)
+    assert status == "answered" and parsed.citations == [citation]
 
 
 # --- prompt injection ---------------------------------------------------------------------
@@ -470,3 +495,23 @@ def test_dashes_match_whichever_side_wrote_the_unicode_one():
         passages = [{"article_id": "A", "display_num": "L. 3121-27", "text": text}]
         parsed = Parsed(False, written, [{"article_id": "A", "quote": written}])
         assert verify_citations(parsed, passages) == []
+
+
+@pytest.mark.parametrize("written", ["L. 23-113-9", "R. 23-112-99", "L. 122-14-3"])
+def test_an_invented_number_with_a_short_first_part_is_caught(written):
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}]
+    probs = verify_citations(Parsed(False, f"Voir {written}.", quote), P)
+    assert len(probs) == 1 and written in probs[0]
+
+
+@pytest.mark.parametrize(
+    "number, written",
+    [
+        ("L. 23-113-1", "Voir L. 23-113-1."),
+        ("L. 3121-27", "L. 3121-27 a \u00e9t\u00e9 modifi\u00e9."),
+    ],
+)
+def test_a_retrieved_number_passes_whatever_the_length_of_its_first_part(number, written):
+    passages = [{**P[0], "display_num": number}]
+    quote = [{"article_id": "LEGIARTI000000000001", "quote": "trente-cinq heures"}]
+    assert verify_citations(Parsed(False, written, quote), passages) == []

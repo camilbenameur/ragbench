@@ -41,6 +41,9 @@ The recorded answers were not generated again.
   shards of other inputs. `embed` with a single shard merges it at once.
 - `answer-eval --record` writes to `<file>.partial` and renames it once the run has finished.
 - A replay uses the evidence gate stored in the records.
+- Without `--provider openai-compat`, the offline stub says on stderr that no model is called, and
+  the options of a model server (`--base-url`, `--model`, prices, a cap...) are refused instead of
+  being ignored.
 - A request for an answer retries a 429, a 5xx or a failed connection twice, after 2 s and 8 s.
 - `POST /ask` answers 502 when the model server fails.
 
@@ -58,8 +61,21 @@ The recorded answers were not generated again.
   lower case, with extra spaces, in a list or with a star ("R*1422-1"). Re-scoring the recorded
   gpt-oss-20b answers gives 29 of 45 answered (25 citing an expected article, 8 withheld) instead
   of 28 (24, 9).
+- The citation checker also sees Labour Code numbers whose first part has fewer than four digits,
+  when their letter is written ("R. 23-112-99", "L. 122-14-3"), so an invented one no longer passes.
+- The citation checker also sees an article id in the answer text that has a digit missing or
+  extra.
+- A citation returned by `ask`, `answer` and `/ask` holds `article_id` and `quote` only: other keys
+  written by the model were passed on as part of a checked answer.
+- Before `ragbench index` has run, `/search`, `/ask` and `/healthz` answer 503 and say what to run,
+  instead of a 500 or "database unavailable".
+- A `malformed_output` answer that the server cut at the token limit says so in its problems, and
+  names the option that raises the limit.
+- A recording or a question file that holds U+2028, U+2029 or U+0085 is read back.
 - The spending cap counts a call at its worst case when it may have been billed and no usage is
   known, counts each retried server error, and uses the output limit that `--extra-body` sets.
+- Token counts of zero for the prompt, or below zero, count as no usage: a priced call is then
+  charged its worst case instead of nothing.
 - A rebuild of the index, BM25 tables included, replaces the previous one only once it is
   complete.
 - The API reopens a lost database connection, and no longer holds its lock while writing the log of
@@ -69,6 +85,10 @@ The recorded answers were not generated again.
 - Reports write `null` instead of `NaN`, and the retrieval report records the PostgreSQL and
   pgvector versions.
 - `questions add` no longer breaks a file that has no final newline, nor reuses an id.
+- `eval` and `answer-eval` refuse a `--tag` with a slash or a backslash before they start, instead
+  of failing when they write the report, after every question has run.
+- A `--base-url` without `http://` or `https://` is refused at start-up. It used to fail at the
+  first answer, and a password in it was written to logs and records.
 - The package and the API report version 0.1.0, and the Docker image installs the `llm` extra.
 
 ### Security
@@ -79,6 +99,9 @@ The recorded answers were not generated again.
 - `serve` no longer writes the query string of `/search` (the question) to the access log unless
   `--log-text` is set.
 - The `aws` commands ignore `HTTP_PROXY` for the loopback emulator.
+- An API key is sent without the spaces or line ending around it, and one that holds a line break,
+  a control character or a non-ASCII character is refused at start-up. httpx used to refuse such a
+  header with a message that quoted the key, in the server log and in the CLI traceback.
 
 ## [0.1.0]
 

@@ -12,6 +12,7 @@ from collections import Counter
 from collections.abc import Iterable
 from contextlib import nullcontext
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import embed as embed_mod
 from . import fetch as fetch_mod
@@ -32,6 +33,13 @@ def positive_int(text: str) -> int:
     if n < 1:
         raise argparse.ArgumentTypeError(f"must be at least 1, got {n}")
     return n
+
+
+def report_tag(text: str) -> str:
+    """A `--tag` ends the name of the report files: refused before the run, not at the write."""
+    if "/" in text or "\\" in text:
+        raise argparse.ArgumentTypeError(f"is part of a file name, without / or \\: got {text!r}")
+    return text
 
 
 def corpus_stats(articles, passages) -> dict:
@@ -293,7 +301,7 @@ def cmd_eval(args) -> int:
     meta = {
         "embedding_model": r.embedder.name if r.embedder else "n/a",
         "embedding_revision": getattr(r.embedder, "revision", None),
-        "rrf_k": args.rrf_k,
+        "rrf_k": r.rrf_k,
         "candidates": r.candidates,
         "bm25_k1": r.bm25_k1,
         "bm25_b": r.bm25_b,
@@ -327,16 +335,48 @@ def _uncountable_limits(extra: dict) -> list[str]:
     return bad
 
 
+def _is_http_url(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        _ = parts.port  # raises for a port that is not a number
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and bool(parts.hostname)
+
+
 def _make_llm(args):
     """`--provider stub` (default, offline) or `--provider openai-compat` (any OpenAI-compatible
     chat-completions endpoint). Prices default to 0 (local models); a priced run needs a cap."""
     from .llm import CostGuard, GuardedLLM, OpenAICompatLLM, Pricing, StubLLM
 
     if args.provider == "stub":
+        options = {
+            "--base-url": args.base_url is not None,
+            "--model": args.model is not None,
+            "--extra-body": args.extra_body is not None,
+            "--price-in": args.price_in != 0,
+            "--price-out": args.price_out != 0,
+            "--max-usd": args.max_usd is not None,
+            "--accept-paid-calls": args.accept_paid_calls,
+            "--key-from-secrets-manager": args.key_from_secrets_manager,
+        }
+        if given := [flag for flag, used in options.items() if used]:
+            raise SystemExit(
+                f"{', '.join(given)} given without --provider openai-compat: "
+                "the default stub calls no model"
+            )
+        print(
+            "no model is configured: the answers come from the offline stub, which quotes the "
+            "first passage (--provider openai-compat asks a model)",
+            file=sys.stderr,
+        )
         return StubLLM(), Pricing(0.0, 0.0)
     missing = [n for n, v in [("--base-url", args.base_url), ("--model", args.model)] if not v]
     if missing:
         raise SystemExit(f"--provider openai-compat needs {' and '.join(missing)}")
+    if not _is_http_url(args.base_url):
+        # the value is not repeated: without its scheme, `public_url` cannot find a password in it
+        raise SystemExit("--base-url must be an http:// or https:// URL with a host name")
     pricing = Pricing(args.price_in, args.price_out)
     priced = bool(pricing.input_per_mtok or pricing.output_per_mtok)
     if priced and (args.max_usd is None or not args.accept_paid_calls):
@@ -364,14 +404,17 @@ def _make_llm(args):
         from . import aws
 
         key = aws.get_llm_key(aws.AwsConfig.from_env())
-    inner = OpenAICompatLLM(
-        args.base_url,
-        args.model,
-        api_key_env=args.api_key_env,
-        api_key=key,
-        timeout=args.timeout,
-        extra_body=extra,
-    )
+    try:
+        inner = OpenAICompatLLM(
+            args.base_url,
+            args.model,
+            api_key_env=args.api_key_env,
+            api_key=key,
+            timeout=args.timeout,
+            extra_body=extra,
+        )
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
     cap = args.max_usd if args.max_usd is not None else float("inf")
     return GuardedLLM(inner, CostGuard(cap, pricing)), pricing
 
@@ -754,14 +797,20 @@ def main(argv: list[str] | None = None) -> int:
     ev_.add_argument("--modes", default="lexical,vector,hybrid")
     ev_.add_argument("--split", choices=list(qmod.SPLITS))
     ev_.add_argument("--out", type=Path, default=DEFAULT_RESULTS)
-    ev_.add_argument("--tag", default="")
+    ev_.add_argument("--tag", type=report_tag, default="")
     ev_.add_argument("--bootstrap", type=int, default=10000)
     ev_.add_argument("--upload-reports", action="store_true", help="also upload to the S3 emulator")
     retrieval_opts(ev_)
     ev_.set_defaults(func=cmd_eval)
 
     def llm_opts(sp):
-        sp.add_argument("--provider", choices=["stub", "openai-compat"], default="stub")
+        sp.add_argument(
+            "--provider",
+            choices=["stub", "openai-compat"],
+            default="stub",
+            help="stub (default): no model is called, the first passage is quoted; "
+            "openai-compat: ask the server at --base-url",
+        )
         sp.add_argument("--base-url", help="openai-compat: e.g. http://127.0.0.1:8080/v1")
         sp.add_argument("--model", help="openai-compat: model name sent in the request")
         sp.add_argument(
@@ -829,7 +878,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     ae_.add_argument("--record", type=Path, help="write the records of a live run here")
     ae_.add_argument("--out", type=Path, default=DEFAULT_RESULTS)
-    ae_.add_argument("--tag", default="")
+    ae_.add_argument("--tag", type=report_tag, default="")
     ae_.add_argument("--upload-reports", action="store_true", help="also upload to the S3 emulator")
     generation_opts(ae_)
     # None = not given: a replay then uses the gate stored in the records
