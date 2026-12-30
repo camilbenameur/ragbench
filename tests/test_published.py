@@ -16,7 +16,7 @@ from ragbench import questions as qm
 
 ROOT = Path(__file__).parent.parent
 EVALS = ROOT / "evals"
-README = (ROOT / "README.md").read_text()
+README = (ROOT / "README.md").read_text(encoding="utf-8")
 RECORDED = EVALS / "recorded" / "test-gpt-oss-20b.jsonl"
 ANSWERS_REPORT = EVALS / "results" / "2026-12-24-024821-answers-test-gpt-oss-20b.json"
 RETRIEVAL_REPORT = EVALS / "results" / "2026-12-24-184129-test.json"
@@ -329,7 +329,7 @@ def test_the_fast_bootstrap_of_these_tests_gives_the_intervals_of_the_harness():
 
 @pytest.mark.skipif(not PASSAGES.exists(), reason="needs `ragbench parse` (the corpus)")
 def test_every_expected_article_exists_in_the_corpus():
-    passages = [json.loads(line)["article_id"] for line in PASSAGES.open()]
+    passages = [json.loads(line)["article_id"] for line in PASSAGES.open(encoding="utf-8")]
     assert f"on the {len(passages):,} passages the parser builds" in README
     known = set(passages)
     for name in ("questions.jsonl", "dev.jsonl"):
